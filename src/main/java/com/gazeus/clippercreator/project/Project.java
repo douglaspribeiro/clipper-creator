@@ -158,4 +158,10 @@ public class Project {
     public void markFailed() {
         this.status = ProjectStatus.FAILED;
     }
+
+    public void updateDetails(String title, String youtubeUrl, String youtubeVideoId) {
+        this.title = title;
+        this.youtubeUrl = youtubeUrl;
+        this.youtubeVideoId = youtubeVideoId;
+    }
 }

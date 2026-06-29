@@ -11,7 +11,7 @@ services:
   app:
     image: maven:3.9-eclipse-temurin-25
     container_name: clipper-creator-app
-    working_dir: /workspace
+    working_dir: /home/dribeiro/meudev/work-p/clipper-creator
     command: mvn spring-boot:run
     environment:
       DB_HOST: mysql-local
@@ -19,10 +19,11 @@ services:
       DB_NAME: clipper
       DB_USER: root
       DB_PASSWORD: root
+      CLIPPER_STORAGE_ROOT: /home/dribeiro/meudev/work-p/clipper-creator/tmp
     ports:
       - "8080:8080"
     volumes:
-      - .:/workspace
+      - .:/home/dribeiro/meudev/work-p/clipper-creator
       - maven_cache:/root/.m2
     depends_on:
       db-init:

@@ -1,7 +1,9 @@
 package com.gazeus.clippercreator.controller;
 
 import com.gazeus.clippercreator.model.User;
+import com.gazeus.clippercreator.project.Clip;
 import com.gazeus.clippercreator.project.ClipRepository;
+import com.gazeus.clippercreator.project.Project;
 import com.gazeus.clippercreator.project.ProjectRepository;
 import com.gazeus.clippercreator.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +14,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -84,6 +89,39 @@ class HomeControllerTest {
 
     @Test
     @WithMockUser(username = "creator@example.com")
+    void updatesProjectTitleAndYoutubeUrl() throws Exception {
+        Long projectId = createProject();
+
+        mockMvc.perform(post("/projects/{id}/edit", projectId).with(csrf())
+                        .param("title", "Live editada")
+                        .param("youtubeUrl", "https://youtu.be/abc123XYZ"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + projectId));
+
+        assertThat(projectRepository.findById(projectId))
+                .get()
+                .satisfies(project -> {
+                    assertThat(project.getTitle()).isEqualTo("Live editada");
+                    assertThat(project.getYoutubeUrl()).isEqualTo("https://youtu.be/abc123XYZ");
+                    assertThat(project.getYoutubeVideoId()).isEqualTo("abc123XYZ");
+                });
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void rejectsInvalidProjectEditUrl() throws Exception {
+        Long projectId = createProject();
+
+        mockMvc.perform(post("/projects/{id}/edit", projectId).with(csrf())
+                        .param("title", "Live editada")
+                        .param("youtubeUrl", "https://example.com/video"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects/show"))
+                .andExpect(model().attributeHasFieldErrors("projectEditForm", "youtubeUrl"));
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
     void rejectsNonYoutubeUrl() throws Exception {
         mockMvc.perform(post("/projects").with(csrf())
                         .param("title", "Minha live")
@@ -133,8 +171,92 @@ class HomeControllerTest {
                 .andExpect(model().attributeHasFieldErrors("clipForm", "endSeconds"));
     }
 
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void removesPunctuationFromPastedClipTimes() throws Exception {
+        Long projectId = createProject();
+
+        mockMvc.perform(post("/projects/{id}/clips", projectId).with(csrf())
+                        .param("title", "Tempo colado")
+                        .param("startSeconds", "1:5")
+                        .param("endSeconds", "2.0"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + projectId));
+
+        assertThat(clipRepository.findAll())
+                .singleElement()
+                .satisfies(clip -> {
+                    assertThat(clip.getStartSeconds()).isEqualTo(15);
+                    assertThat(clip.getEndSeconds()).isEqualTo(20);
+                });
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void updatesExistingClipFromClipFormId() throws Exception {
+        Project project = projectRepository.findById(createProject()).orElseThrow();
+        Clip clip = clipRepository.save(new Clip(project, "Original", null, null, 10, 20));
+
+        mockMvc.perform(post("/projects/{id}/clips", project.getId()).with(csrf())
+                        .param("id", clip.getId().toString())
+                        .param("title", "Editado")
+                        .param("description", "Descricao editada")
+                        .param("editingTips", "Dicas editadas")
+                        .param("startSeconds", "30")
+                        .param("endSeconds", "50"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + project.getId()));
+
+        assertThat(clipRepository.findAll())
+                .singleElement()
+                .satisfies(updated -> {
+                    assertThat(updated.getTitle()).isEqualTo("Editado");
+                    assertThat(updated.getDescription()).isEqualTo("Descricao editada");
+                    assertThat(updated.getEditingTips()).isEqualTo("Dicas editadas");
+                    assertThat(updated.getStartSeconds()).isEqualTo(30);
+                    assertThat(updated.getEndSeconds()).isEqualTo(50);
+                });
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void deletesGeneratedClipFileAndAllowsRegeneration() throws Exception {
+        Project project = projectRepository.findById(createProject()).orElseThrow();
+        Path file = Files.createTempFile("clipper-test-", ".mp4");
+        Clip clip = new Clip(project, "Gerado", null, null, 10, 20);
+        clip.markReady(file.toString());
+        clip = clipRepository.save(clip);
+
+        mockMvc.perform(post("/projects/{projectId}/clips/{clipId}/delete-file", project.getId(), clip.getId()).with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + project.getId()));
+
+        Clip updated = clipRepository.findById(clip.getId()).orElseThrow();
+        assertThat(Files.exists(file)).isFalse();
+        assertThat(updated.getStatus().name()).isEqualTo("CREATED");
+        assertThat(updated.getOutputPath()).isNull();
+        assertThat(updated.isGeneratedFileKeep()).isFalse();
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void deletesClipAndGeneratedFile() throws Exception {
+        Project project = projectRepository.findById(createProject()).orElseThrow();
+        Path file = Files.createTempFile("clipper-delete-test-", ".mp4");
+        Clip clip = new Clip(project, "Para excluir", null, null, 10, 20);
+        clip.markReady(file.toString());
+        clip = clipRepository.save(clip);
+
+        mockMvc.perform(post("/projects/{projectId}/clips/{clipId}/delete", project.getId(), clip.getId()).with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + project.getId()));
+
+        assertThat(clipRepository.findAll()).isEmpty();
+        assertThat(Files.exists(file)).isFalse();
+    }
+
     private Long createProject() {
-        return projectRepository.save(new com.gazeus.clippercreator.project.Project(
+        return projectRepository.save(new Project(
                 userRepository.findByEmail("creator@example.com").orElseThrow(),
                 "Minha live",
                 "https://youtube.com/live/p15OU4xVO8Y",

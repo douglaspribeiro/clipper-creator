@@ -38,6 +38,9 @@ public class Clip {
     @Column(name = "output_path", length = 1024)
     private String outputPath;
 
+    @Column(name = "generated_file_keep", nullable = false)
+    private boolean generatedFileKeep = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -106,6 +109,10 @@ public class Clip {
         return outputPath;
     }
 
+    public boolean isGeneratedFileKeep() {
+        return generatedFileKeep;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -121,9 +128,32 @@ public class Clip {
     public void markReady(String outputPath) {
         this.status = ClipStatus.READY;
         this.outputPath = outputPath;
+        this.generatedFileKeep = true;
     }
 
     public void markFailed() {
         this.status = ClipStatus.FAILED;
+    }
+
+    public void markGeneratedFileKept() {
+        this.generatedFileKeep = true;
+    }
+
+    public void clearGeneratedFile() {
+        this.status = ClipStatus.CREATED;
+        this.outputPath = null;
+        this.generatedFileKeep = false;
+    }
+
+    public void updateDetails(String title, String description, String editingTips,
+                              Integer startSeconds, Integer endSeconds) {
+        this.title = title;
+        this.description = description;
+        this.editingTips = editingTips;
+        this.startSeconds = startSeconds;
+        this.endSeconds = endSeconds;
+        this.status = ClipStatus.CREATED;
+        this.outputPath = null;
+        this.generatedFileKeep = true;
     }
 }

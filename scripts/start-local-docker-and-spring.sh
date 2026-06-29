@@ -141,6 +141,8 @@ FLUSH PRIVILEGES;
 SQL
 
 MYSQL_DOCKER_URL="jdbc:mysql://127.0.0.1:${LOCAL_PORT}/${LOCAL_DB}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+LOCAL_STORAGE_ROOT="${PROJECT_ROOT}/tmp"
+mkdir -p "$LOCAL_STORAGE_ROOT"
 
 export DB_HOST="127.0.0.1"
 export DB_PORT="$LOCAL_PORT"
@@ -153,6 +155,7 @@ export MYSQL_URL="$MYSQL_DOCKER_URL"
 export MYSQL_USER="$LOCAL_APP_USER"
 export MYSQL_PASSWORD="$LOCAL_APP_PASS"
 export MYSQL_PASS="$LOCAL_APP_PASS"
+export CLIPPER_STORAGE_ROOT="$LOCAL_STORAGE_ROOT"
 export SPRING_PROFILES_ACTIVE="$SPRING_PROFILE"
 
 if [[ "$DOCKER_ONLY" == "true" ]]; then
@@ -179,5 +182,5 @@ if [[ -n "$SPRING_PROFILE" ]]; then
   SPRING_RUN_ARGS+=("-Dspring-boot.run.profiles=${SPRING_PROFILE}")
 fi
 
-echo "[spring] db=${LOCAL_DB} port=${LOCAL_PORT}"
+echo "[spring] db=${LOCAL_DB} port=${LOCAL_PORT} storage=${CLIPPER_STORAGE_ROOT}"
 exec "${MVN_CMD[@]}" "${SPRING_RUN_ARGS[@]}" spring-boot:run "${MVN_ARGS[@]}"

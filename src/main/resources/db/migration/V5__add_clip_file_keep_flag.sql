@@ -1,0 +1,2 @@
+ALTER TABLE clips
+    ADD COLUMN generated_file_keep BOOLEAN NOT NULL DEFAULT TRUE;

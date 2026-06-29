@@ -15,6 +15,11 @@ FROM eclipse-temurin:25-jre
 ARG APP_VERSION=unknown
 ENV APP_VERSION=${APP_VERSION}
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg python3 python3-pip ca-certificates \
+ && python3 -m pip install --break-system-packages --no-cache-dir yt-dlp \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=exploder /exploded/WEB-INF/lib ./WEB-INF/lib
