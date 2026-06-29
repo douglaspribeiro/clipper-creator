@@ -1,0 +1,13 @@
+package com.gazeus.clippercreator.project;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface ClipRepository extends JpaRepository<Clip, Long> {
+
+    List<Clip> findByProjectOrderByCreatedAtAsc(Project project);
+
+    Optional<Clip> findByIdAndProject(Long id, Project project);
+}

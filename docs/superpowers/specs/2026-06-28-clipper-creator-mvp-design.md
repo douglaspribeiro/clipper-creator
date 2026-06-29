@@ -14,7 +14,7 @@ Um usuário consegue: importar um vídeo do YouTube → visualizar → marcar v�
 
 ## Stack obrigatória
 
-- **Backend:** Java 21, Spring Boot, Maven
+- **Backend:** Java 25, Spring Boot, Maven
 - **Frontend:** JSP, Bootstrap 5 (tema escuro, responsivo), jQuery — sem SPA
 - **Banco:** MySQL
 - **Vídeo:** FFmpeg + ffprobe, yt-dlp
@@ -156,7 +156,7 @@ Ownership de Clip e Job é derivado via Project. **Toda query é filtrada pelo u
 
 ## Docker
 
-- `Dockerfile` com base ARM64, Java 21, **ffmpeg e yt-dlp embutidos**.
+- `Dockerfile` com base ARM64, Java 25, **ffmpeg e yt-dlp embutidos**.
 - `docker-compose.yml`: serviço app + MySQL + volume persistente para `/storage`.
 
 ## Testes

@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Subir um app Spring Boot (Java 21) com MySQL, entidade `User`, Spring Security com login por formulário e auto-cadastro (BCrypt), e um layout base dark em JSP/Bootstrap 5. Estado final: registrar, logar, deslogar e ver uma home autenticada com o e-mail do usuário.
+**Goal:** Subir um app Spring Boot (Java 25) com MySQL, entidade `User`, Spring Security com login por formulário e auto-cadastro (BCrypt), e um layout base dark em JSP/Bootstrap 5. Estado final: registrar, logar, deslogar e ver uma home autenticada com o e-mail do usuário.
 
 **Architecture:** Monólito Spring Boot empacotado como **WAR** (necessário para JSP com Tomcat embutido). JPA/Hibernate sobre MySQL em runtime; H2 (modo MySQL) nas suítes de teste para velocidade. Spring Security com `UserDetailsService` customizado sobre a tabela `users`.
 
-**Tech Stack:** Java 21, Spring Boot 3.3.x, Maven, Spring Web/Data JPA/Security/Validation, MySQL Connector/J, Tomcat Jasper + JSTL (JSP), Bootstrap 5 + jQuery (CDN), JUnit 5, spring-security-test, H2 (teste).
+**Tech Stack:** Java 25, Spring Boot 3.5.x, Maven, Spring Web/Data JPA/Security/Validation, MySQL Connector/J, Tomcat Jasper + JSTL (JSP), Bootstrap 5 + jQuery (CDN), JUnit 5, spring-security-test, H2 (teste).
 
 ---
 
@@ -75,7 +75,7 @@ src/test/java/com/gazeus/clippercreator/
     <name>clipper-creator</name>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
     </properties>
 
     <dependencies>

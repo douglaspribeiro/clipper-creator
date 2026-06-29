@@ -1,16 +1,39 @@
 services:
-  mysql:
-    image: mysql:8.0
-    container_name: clipper-mysql-dev
+  db-init:
+    image: mysql:8.0.41
+    container_name: clipper-db-init
+    command: >
+      sh -c "until mysqladmin ping -h mysql-local -uroot -proot --silent; do sleep 2; done;
+      mysql -h mysql-local -uroot -proot -e 'CREATE DATABASE IF NOT EXISTS clipper CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'"
+    networks:
+      - mysql-local
+
+  app:
+    image: maven:3.9-eclipse-temurin-25
+    container_name: clipper-creator-app
+    working_dir: /workspace
+    command: mvn spring-boot:run
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: clipper
-      MYSQL_USER: clipper
-      MYSQL_PASSWORD: clipper
+      DB_HOST: mysql-local
+      DB_PORT: 3306
+      DB_NAME: clipper
+      DB_USER: root
+      DB_PASSWORD: root
     ports:
-      - "3306:3306"
+      - "8080:8080"
     volumes:
-      - clipper_mysql_data:/var/lib/mysql
+      - .:/workspace
+      - maven_cache:/root/.m2
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - mysql-local
 
 volumes:
-  clipper_mysql_data:
+  maven_cache:
+
+networks:
+  mysql-local:
+    external: true
+    name: mysql-local_default
