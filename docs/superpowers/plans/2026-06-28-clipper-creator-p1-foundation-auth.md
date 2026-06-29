@@ -672,6 +672,7 @@ E adicione o método (mantendo o `register` existente):
 ```java
 package com.gazeus.clippercreator.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -691,6 +692,12 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
+                // JSP views render via an internal FORWARD dispatch to /WEB-INF/jsp/*.jsp.
+                // Spring Security 6 authorizes ALL dispatcher types by default, so without
+                // permitting FORWARD the JSP render is denied for anonymous users and loops
+                // back to /login. (MockMvc does not exercise the real forward, so only the
+                // end-to-end smoke test catches this.)
+                .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/login", "/register", "/css/**", "/js/**", "/webjars/**").permitAll()
                 .anyRequest().authenticated())
             .formLogin(form -> form
