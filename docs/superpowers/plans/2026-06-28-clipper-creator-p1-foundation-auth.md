@@ -817,6 +817,7 @@ public class HomeController {
     <div class="ms-auto d-flex align-items-center gap-3">
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">
+            <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
             <button class="btn btn-outline-light btn-sm" type="submit">Sair</button>
         </form>
     </div>
