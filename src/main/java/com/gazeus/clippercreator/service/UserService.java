@@ -1,0 +1,27 @@
+package com.gazeus.clippercreator.service;
+
+import com.gazeus.clippercreator.model.User;
+import com.gazeus.clippercreator.repository.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class UserService {
+
+    private final UserRepository repository;
+    private final PasswordEncoder encoder;
+
+    public UserService(UserRepository repository, PasswordEncoder encoder) {
+        this.repository = repository;
+        this.encoder = encoder;
+    }
+
+    @Transactional
+    public User register(String email, String rawPassword) {
+        if (repository.existsByEmail(email)) {
+            throw new EmailAlreadyUsedException(email);
+        }
+        return repository.save(new User(email, encoder.encode(rawPassword)));
+    }
+}
