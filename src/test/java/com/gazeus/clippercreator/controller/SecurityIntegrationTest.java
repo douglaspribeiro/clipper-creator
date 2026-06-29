@@ -1,5 +1,6 @@
 package com.gazeus.clippercreator.controller;
 
+import com.gazeus.clippercreator.service.EmailAlreadyUsedException;
 import com.gazeus.clippercreator.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,7 @@ class SecurityIntegrationTest {
     void seedUser() {
         try {
             userService.register("login@example.com", "secret123");
-        } catch (Exception ignored) {
+        } catch (EmailAlreadyUsedException ignored) {
             // já existe nesta execução de contexto
         }
     }
