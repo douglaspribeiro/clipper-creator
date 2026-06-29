@@ -1,5 +1,6 @@
 package com.gazeus.clippercreator.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -19,6 +20,10 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
+                // JSP views render via an internal FORWARD dispatch to /WEB-INF/jsp/*.jsp.
+                // Spring Security 6 authorizes all dispatcher types by default, so the
+                // forward must be permitted or it gets denied and loops back to /login.
+                .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/login", "/register", "/css/**", "/js/**", "/webjars/**").permitAll()
                 .anyRequest().authenticated())
             .formLogin(form -> form
