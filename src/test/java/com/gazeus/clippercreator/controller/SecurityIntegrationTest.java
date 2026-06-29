@@ -53,4 +53,9 @@ class SecurityIntegrationTest {
         mockMvc.perform(formLogin("/login").user("login@example.com").password("wrong"))
                 .andExpect(unauthenticated());
     }
+
+    @Test
+    void loginPageIsPublic() throws Exception {
+        mockMvc.perform(get("/login")).andExpect(status().isOk());
+    }
 }
