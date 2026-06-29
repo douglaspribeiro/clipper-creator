@@ -11,6 +11,7 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary px-3">
     <a class="navbar-brand" href="/">Clipper Creator</a>
     <div class="ms-auto d-flex align-items-center gap-3">
+        <a class="btn btn-outline-light btn-sm" href="/settings">Configuracoes</a>
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">
             <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>

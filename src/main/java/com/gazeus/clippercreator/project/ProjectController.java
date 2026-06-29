@@ -1,6 +1,10 @@
 package com.gazeus.clippercreator.project;
 
 import com.gazeus.clippercreator.media.MediaProcessingException;
+import com.gazeus.clippercreator.settings.SettingsService;
+import com.gazeus.clippercreator.settings.SocialPlatform;
+import com.gazeus.clippercreator.settings.UserSocialAccount;
+import com.gazeus.clippercreator.settings.VerticalLayerForm;
 import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
@@ -23,23 +27,39 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.beans.PropertyEditorSupport;
 import java.util.List;
+import java.util.Map;
 
 @Controller
 public class ProjectController {
 
     private final ProjectService projectService;
     private final ClipGenerationJobService clipGenerationJobService;
+    private final SettingsService settingsService;
 
     public ProjectController(ProjectService projectService,
-                             ClipGenerationJobService clipGenerationJobService) {
+                             ClipGenerationJobService clipGenerationJobService,
+                             SettingsService settingsService) {
         this.projectService = projectService;
         this.clipGenerationJobService = clipGenerationJobService;
+        this.settingsService = settingsService;
     }
 
     @InitBinder("clipForm")
     public void initClipFormBinder(WebDataBinder binder) {
         binder.registerCustomEditor(Integer.class, "startSeconds", new DigitsOnlyIntegerEditor());
         binder.registerCustomEditor(Integer.class, "endSeconds", new DigitsOnlyIntegerEditor());
+    }
+
+    @InitBinder("verticalLayerForm")
+    public void initVerticalLayerFormBinder(WebDataBinder binder) {
+        binder.registerCustomEditor(Integer.class, "mainX", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "mainY", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "mainWidth", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "mainHeight", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "cameraX", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "cameraY", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "cameraWidth", new DigitsOnlyIntegerEditor());
+        binder.registerCustomEditor(Integer.class, "cameraHeight", new DigitsOnlyIntegerEditor());
     }
 
     @GetMapping("/")
@@ -86,6 +106,26 @@ public class ProjectController {
 
         projectService.update(id, authentication.getName(), projectForm);
         redirectAttributes.addFlashAttribute("projectUpdated", true);
+        return "redirect:/projects/" + id;
+    }
+
+    @PostMapping("/projects/{id}/vertical")
+    public String updateVertical(@PathVariable Long id,
+                                 @Valid @ModelAttribute("verticalLayerForm") VerticalLayerForm verticalLayerForm,
+                                 BindingResult bindingResult,
+                                 Authentication authentication,
+                                 Model model,
+                                 RedirectAttributes redirectAttributes) {
+        Project project = projectService.getForUser(id, authentication.getName());
+        projectService.updateVerticalSettings(id, authentication.getName(), verticalLayerForm, bindingResult);
+        if (bindingResult.hasErrors()) {
+            prepareProject(authentication, model, project, new ClipForm(), defaultProjectForm(project), verticalLayerForm);
+            return "projects/show";
+        }
+
+        redirectAttributes.addFlashAttribute(verticalLayerForm.getSaveScope().name().equals("GLOBAL")
+                ? "verticalGlobalUpdated"
+                : "verticalUpdated", true);
         return "redirect:/projects/" + id;
     }
 
@@ -166,6 +206,37 @@ public class ProjectController {
                 .body(resource);
     }
 
+    @GetMapping("/projects/{projectId}/clips/{clipId}/vertical/watch")
+    public ResponseEntity<Resource> watchVerticalClip(@PathVariable Long projectId,
+                                                      @PathVariable Long clipId,
+                                                      Authentication authentication) {
+        Resource resource = projectService.verticalClipStream(projectId, clipId, authentication.getName());
+        return ResponseEntity.ok()
+                .contentType(MediaType.valueOf("video/mp4"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
+    }
+
+    @GetMapping("/projects/{projectId}/clips/{clipId}/vertical/download")
+    public ResponseEntity<Resource> downloadVerticalClip(@PathVariable Long projectId,
+                                                         @PathVariable Long clipId,
+                                                         Authentication authentication) {
+        Resource resource = projectService.verticalClipStream(projectId, clipId, authentication.getName());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
+    }
+
+    @GetMapping("/projects/{projectId}/source/watch")
+    public ResponseEntity<Resource> watchSource(@PathVariable Long projectId,
+                                                Authentication authentication) {
+        Resource resource = projectService.sourceStream(projectId, authentication.getName());
+        return ResponseEntity.ok()
+                .contentType(MediaType.valueOf("video/mp4"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
+    }
+
     @PostMapping("/projects/{projectId}/clips/{clipId}/keep")
     public String keepClip(@PathVariable Long projectId,
                            @PathVariable Long clipId,
@@ -196,21 +267,66 @@ public class ProjectController {
         return "redirect:/projects/" + projectId;
     }
 
+    @PostMapping("/projects/{projectId}/clips/{clipId}/post/{platform}")
+    public String postClip(@PathVariable Long projectId,
+                           @PathVariable Long clipId,
+                           @PathVariable SocialPlatform platform,
+                           Authentication authentication,
+                           RedirectAttributes redirectAttributes) {
+        projectService.getClipForUser(projectId, clipId, authentication.getName());
+        redirectAttributes.addFlashAttribute("socialPostPending", platform.getLabel());
+        return "redirect:/projects/" + projectId;
+    }
+
     private void prepareProject(Authentication authentication, Model model, Project project, ClipForm clipForm) {
-        ProjectForm projectForm = new ProjectForm();
-        projectForm.setTitle(project.getTitle());
-        projectForm.setYoutubeUrl(project.getYoutubeUrl());
-        prepareProject(authentication, model, project, clipForm, projectForm);
+        prepareProject(authentication, model, project, clipForm, defaultProjectForm(project));
     }
 
     private void prepareProject(Authentication authentication, Model model, Project project,
                                 ClipForm clipForm, ProjectForm projectEditForm) {
+        prepareProject(authentication, model, project, clipForm, projectEditForm, defaultVerticalLayerForm(project));
+    }
+
+    private void prepareProject(Authentication authentication, Model model, Project project,
+                                ClipForm clipForm, ProjectForm projectEditForm, VerticalLayerForm verticalLayerForm) {
         model.addAttribute("email", authentication.getName());
         model.addAttribute("project", project);
         model.addAttribute("clipForm", clipForm);
         model.addAttribute("projectEditForm", projectEditForm);
+        model.addAttribute("verticalLayerForm", verticalLayerForm);
         model.addAttribute("clips", projectService.listClips(project));
         model.addAttribute("youtubeEmbedUrl", YoutubeUrlParser.embedUrl(projectEditForm.getYoutubeUrl()).orElse(""));
+        Map<SocialPlatform, UserSocialAccount> socialAccounts = settingsService.socialAccountsByPlatform(authentication.getName());
+        model.addAttribute("instagramConfigured", isConfigured(socialAccounts, SocialPlatform.INSTAGRAM));
+        model.addAttribute("youtubeConfigured", isConfigured(socialAccounts, SocialPlatform.YOUTUBE));
+        model.addAttribute("tiktokConfigured", isConfigured(socialAccounts, SocialPlatform.TIKTOK));
+    }
+
+    private ProjectForm defaultProjectForm(Project project) {
+        ProjectForm projectForm = new ProjectForm();
+        projectForm.setTitle(project.getTitle());
+        projectForm.setYoutubeUrl(project.getYoutubeUrl());
+        return projectForm;
+    }
+
+    private VerticalLayerForm defaultVerticalLayerForm(Project project) {
+        VerticalLayerForm form = new VerticalLayerForm();
+        form.setVerticalEnabled(project.isVerticalEnabled());
+        form.setMainX(project.getMainLayerXPercent());
+        form.setMainY(project.getMainLayerYPercent());
+        form.setMainWidth(project.getMainLayerWidthPercent());
+        form.setMainHeight(project.getMainLayerHeightPercent());
+        form.setCameraX(project.getCameraLayerXPercent());
+        form.setCameraY(project.getCameraLayerYPercent());
+        form.setCameraWidth(project.getCameraLayerWidthPercent());
+        form.setCameraHeight(project.getCameraLayerHeightPercent());
+        form.setLayersJson(project.getVerticalLayersJson());
+        return form;
+    }
+
+    private boolean isConfigured(Map<SocialPlatform, UserSocialAccount> socialAccounts, SocialPlatform platform) {
+        UserSocialAccount account = socialAccounts.get(platform);
+        return account != null && account.isEnabled();
     }
 
     @ExceptionHandler(ProjectNotFoundException.class)

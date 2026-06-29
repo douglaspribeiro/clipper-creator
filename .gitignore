@@ -6,3 +6,4 @@ target/
 /storage/
 /tmp/
 .mvn-central-settings.xml
+/logs/spring-run.log

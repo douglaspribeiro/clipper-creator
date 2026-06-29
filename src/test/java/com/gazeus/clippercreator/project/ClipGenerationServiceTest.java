@@ -3,8 +3,13 @@ package com.gazeus.clippercreator.project;
 import com.gazeus.clippercreator.media.MediaToolProperties;
 import com.gazeus.clippercreator.media.ProcessRunner;
 import com.gazeus.clippercreator.model.User;
+import com.gazeus.clippercreator.settings.DownloadQuality;
+import com.gazeus.clippercreator.settings.LayerSettings;
+import com.gazeus.clippercreator.settings.SettingsService;
+import com.gazeus.clippercreator.settings.UserVideoSettings;
 import com.gazeus.clippercreator.storage.StorageProperties;
 import com.gazeus.clippercreator.storage.StorageService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -13,6 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -56,6 +62,69 @@ class ClipGenerationServiceTest {
         assertThat(commands.getFirst()).contains("https://www.youtube.com/watch?v=abc123XYZ");
     }
 
+    @Test
+    void usesUserDownloadQualityForYoutubeDownload() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        Clip clip = clip(project);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false, DownloadQuality.P1080).generate(project);
+
+        assertThat(capturedCommands(processRunner).getFirst())
+                .contains("bv*[height<=1080]+ba/b[height<=1080]/b");
+    }
+
+    @Test
+    void exportsVerticalClipWhenProjectVerticalIsEnabled() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        project.updateVerticalSettings(true, new LayerSettings(0, 0, 100, 62, 0, 62, 100, 38));
+        Clip clip = clip(project);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false).generate(project);
+
+        List<List<String>> commands = capturedCommands(processRunner, 3);
+        assertThat(commands.get(1)).contains("-c", "copy");
+        assertThat(commands.get(1)).doesNotContain("-filter_complex");
+        assertThat(commands.get(2)).contains("-filter_complex");
+        assertThat(commands.get(2)).contains("libx264");
+        assertThat(commands.get(2)).doesNotContain("-c", "copy");
+        assertThat(clip.getOutputPath()).endsWith("clip-null.mp4");
+        assertThat(clip.getVerticalOutputPath()).endsWith("clip-null-vertical.mp4");
+    }
+
+    @Test
+    void exportsVerticalClipWithDynamicSourceLayersWhenConfigured() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        project.updateVerticalSettings(true,
+                new LayerSettings(0, 0, 100, 100, 64, 68, 32, 18),
+                """
+                        [
+                          {"name":"Principal","sourceX":10,"sourceY":20,"sourceWidth":50,"sourceHeight":40,"targetX":0,"targetY":0,"targetWidth":100,"targetHeight":70,"zIndex":0},
+                          {"name":"Camera","sourceX":70,"sourceY":5,"sourceWidth":20,"sourceHeight":20,"targetX":60,"targetY":72,"targetWidth":35,"targetHeight":20,"zIndex":1}
+                        ]
+                        """);
+        Clip clip = clip(project);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false).generate(project);
+
+        List<String> ffmpegCommand = capturedCommands(processRunner, 3).get(2);
+        String filter = ffmpegCommand.get(ffmpegCommand.indexOf("-filter_complex") + 1);
+        assertThat(filter).contains("crop=iw*0.5000:ih*0.4000:iw*0.1000:ih*0.2000");
+        assertThat(filter).contains("overlay=0:0");
+        assertThat(filter).contains("overlay=648:1382");
+    }
+
     private ClipGenerationService service(ProjectRepository projectRepository,
                                           ClipRepository clipRepository,
                                           ProcessRunner processRunner,
@@ -71,13 +140,49 @@ class ClipGenerationServiceTest {
                 clipRepository,
                 new StorageService(storageProperties),
                 mediaToolProperties,
-                processRunner
+                processRunner,
+                settingsService(DownloadQuality.P720),
+                new ObjectMapper()
         );
     }
 
+    private ClipGenerationService service(ProjectRepository projectRepository,
+                                          ClipRepository clipRepository,
+                                          ProcessRunner processRunner,
+                                          boolean partialSourceDownloadEnabled,
+                                          DownloadQuality downloadQuality) {
+        StorageProperties storageProperties = new StorageProperties();
+        storageProperties.setRoot(storageRoot);
+        MediaToolProperties mediaToolProperties = new MediaToolProperties();
+        mediaToolProperties.setYtDlp("yt-dlp-test");
+        mediaToolProperties.setFfmpeg("ffmpeg-test");
+        mediaToolProperties.setPartialSourceDownloadEnabled(partialSourceDownloadEnabled);
+        return new ClipGenerationService(
+                projectRepository,
+                clipRepository,
+                new StorageService(storageProperties),
+                mediaToolProperties,
+                processRunner,
+                settingsService(downloadQuality),
+                new ObjectMapper()
+        );
+    }
+
+    private SettingsService settingsService(DownloadQuality downloadQuality) {
+        SettingsService settingsService = mock(SettingsService.class);
+        UserVideoSettings settings = new UserVideoSettings(new User("creator@example.com", "hash"));
+        settings.updateDownloadQuality(downloadQuality);
+        when(settingsService.videoSettingsFor(any(User.class))).thenReturn(settings);
+        return settingsService;
+    }
+
     private List<List<String>> capturedCommands(ProcessRunner processRunner) {
+        return capturedCommands(processRunner, 2);
+    }
+
+    private List<List<String>> capturedCommands(ProcessRunner processRunner, int times) {
         ArgumentCaptor<List<String>> commandCaptor = ArgumentCaptor.captor();
-        verify(processRunner, org.mockito.Mockito.times(2))
+        verify(processRunner, org.mockito.Mockito.times(times))
                 .run(commandCaptor.capture(), org.mockito.ArgumentMatchers.any(Path.class), org.mockito.ArgumentMatchers.anyString());
         return commandCaptor.getAllValues();
     }

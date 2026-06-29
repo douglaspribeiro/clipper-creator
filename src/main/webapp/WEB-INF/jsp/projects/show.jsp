@@ -11,6 +11,7 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary px-3">
     <a class="navbar-brand" href="/">Clipper Creator</a>
     <div class="ms-auto d-flex align-items-center gap-3">
+        <a class="btn btn-outline-light btn-sm" href="/settings">Configuracoes</a>
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">
             <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
@@ -56,6 +57,15 @@
     <c:if test="${projectUpdated}">
         <div class="alert alert-success">Projeto atualizado.</div>
     </c:if>
+    <c:if test="${verticalUpdated}">
+        <div class="alert alert-success">Layout vertical salvo para este projeto.</div>
+    </c:if>
+    <c:if test="${verticalGlobalUpdated}">
+        <div class="alert alert-success">Layout vertical salvo neste projeto e como seu padrao.</div>
+    </c:if>
+    <c:if test="${not empty socialPostPending}">
+        <div class="alert alert-info">Publicacao para <c:out value="${socialPostPending}"/> preparada. O envio automatico entra na proxima etapa.</div>
+    </c:if>
     <section class="border rounded p-3 mb-4">
         <h2 class="h5 mb-3">Dados do projeto</h2>
         <form:form action="/projects/${project.id}/edit" method="post" modelAttribute="projectEditForm" cssClass="d-grid gap-3">
@@ -72,6 +82,145 @@
             </div>
             <div>
                 <button class="btn btn-outline-info btn-sm" type="submit">Salvar projeto</button>
+            </div>
+        </form:form>
+    </section>
+    <section class="border rounded p-3 mb-4">
+        <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+            <div>
+                <h2 class="h5 mb-1">Video vertical</h2>
+                <div class="small text-secondary">Formato 9:16 com video principal e camera.</div>
+            </div>
+            <span class="badge ${project.verticalEnabled ? 'text-bg-success' : 'text-bg-secondary'}">
+                ${project.verticalEnabled ? 'Ativo' : 'Desligado'}
+            </span>
+        </div>
+        <form:form action="/projects/${project.id}/vertical" method="post" modelAttribute="verticalLayerForm" cssClass="d-grid gap-3">
+            <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+            <form:hidden path="layersJson" id="layersJson"/>
+            <div class="form-check form-switch">
+                <form:checkbox path="verticalEnabled" cssClass="form-check-input" id="verticalEnabled"/>
+                <label class="form-check-label" for="verticalEnabled">Gerar clips verticais</label>
+            </div>
+            <div class="row g-3">
+                <div class="col-lg-7">
+                    <div class="border rounded p-3 h-100">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <h3 class="h6 mb-0">Captura no horizontal</h3>
+                            <span class="badge text-bg-secondary" id="activeSourceLayerName">Principal</span>
+                        </div>
+                        <div class="bg-black rounded position-relative overflow-hidden" id="sourceFrame" style="aspect-ratio: 16 / 9;">
+                            <c:if test="${project.videoPath != null}">
+                                <video class="w-100 h-100"
+                                       muted
+                                       playsinline
+                                       preload="metadata"
+                                       src="/projects/${project.id}/source/watch"
+                                       style="object-fit: cover;"></video>
+                            </c:if>
+                            <div class="position-absolute border border-warning bg-warning bg-opacity-25"
+                                 id="sourceSelection"></div>
+                        </div>
+                        <div class="small text-secondary mt-2">Arraste no frame para definir a area capturada pelo layer selecionado.</div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="border rounded p-3 h-100">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <h3 class="h6 mb-0">Preview vertical</h3>
+                            <span class="badge text-bg-secondary" id="activeTargetLayerName">Principal</span>
+                        </div>
+                        <div class="bg-black rounded mx-auto position-relative overflow-hidden" id="targetFrame" style="aspect-ratio: 9 / 16; max-height: 420px;">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-lg-4">
+                    <div class="border rounded p-3 h-100">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <h3 class="h6 mb-0">Layers</h3>
+                            <button class="btn btn-outline-info btn-sm" type="button" id="addLayerButton">+</button>
+                        </div>
+                        <div class="list-group" id="layerList"></div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <button class="btn btn-outline-light btn-sm" type="button" data-vertical-preset="full">Principal cheio</button>
+                        <button class="btn btn-outline-light btn-sm" type="button" data-vertical-preset="camera-bottom">Camera embaixo</button>
+                        <button class="btn btn-outline-light btn-sm" type="button" data-vertical-preset="split">Dividido</button>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100">
+                                <h3 class="h6">Origem horizontal</h3>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label" for="sourceX">Esquerda %</label>
+                                        <input class="form-control" id="sourceX" type="number" min="0" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="sourceY">Topo %</label>
+                                        <input class="form-control" id="sourceY" type="number" min="0" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="sourceWidth">Largura %</label>
+                                        <input class="form-control" id="sourceWidth" type="number" min="1" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="sourceHeight">Altura %</label>
+                                        <input class="form-control" id="sourceHeight" type="number" min="1" max="100">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100">
+                                <h3 class="h6">Destino vertical</h3>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label" for="targetX">Esquerda %</label>
+                                        <input class="form-control" id="targetX" type="number" min="0" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="targetY">Topo %</label>
+                                        <input class="form-control" id="targetY" type="number" min="0" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="targetWidth">Largura %</label>
+                                        <input class="form-control" id="targetWidth" type="number" min="1" max="100">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="targetHeight">Altura %</label>
+                                        <input class="form-control" id="targetHeight" type="number" min="1" max="100">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-none">
+                        <form:input path="mainX" type="number" id="mainX"/>
+                        <form:input path="mainY" type="number" id="mainY"/>
+                        <form:input path="mainWidth" type="number" id="mainWidth"/>
+                        <form:input path="mainHeight" type="number" id="mainHeight"/>
+                        <form:input path="cameraX" type="number" id="cameraX"/>
+                        <form:input path="cameraY" type="number" id="cameraY"/>
+                        <form:input path="cameraWidth" type="number" id="cameraWidth"/>
+                        <form:input path="cameraHeight" type="number" id="cameraHeight"/>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label" for="saveScope">Salvar layout</label>
+                        <form:select path="saveScope" cssClass="form-select" id="saveScope">
+                            <form:option value="PROJECT" label="Apenas neste projeto"/>
+                            <form:option value="GLOBAL" label="Neste projeto e como meu padrao"/>
+                        </form:select>
+                    </div>
+                </div>
+            </div>
+            <form:errors path="*" cssClass="text-danger small"/>
+            <div>
+                <button class="btn btn-outline-info btn-sm" type="submit">Salvar layout vertical</button>
             </div>
         </form:form>
     </section>
@@ -191,6 +340,10 @@
                         </thead>
                         <tbody>
                         <c:forEach items="${clips}" var="clip">
+                            <c:set var="clipPreviewUrl" value=""/>
+                            <c:if test="${clip.status == 'READY'}">
+                                <c:set var="clipPreviewUrl" value="/projects/${project.id}/clips/${clip.id}/watch"/>
+                            </c:if>
                             <tr class="clip-row"
                                 id="clip-row-${clip.id}"
                                 role="button"
@@ -200,7 +353,8 @@
                                 data-description="<c:out value='${clip.description}'/>"
                                 data-editing-tips="<c:out value='${clip.editingTips}'/>"
                                 data-start-seconds="${clip.startSeconds}"
-                                data-end-seconds="${clip.endSeconds}">
+                                data-end-seconds="${clip.endSeconds}"
+                                data-preview-url="${clipPreviewUrl}">
                                 <td><c:out value="${clip.title}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.description}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.editingTips}"/></td>
@@ -215,9 +369,37 @@
                                                        controls
                                                        preload="metadata"
                                                        src="/projects/${project.id}/clips/${clip.id}/watch"></video>
+                                                <c:if test="${clip.verticalOutputPath != null}">
+                                                    <video class="w-100 rounded bg-black"
+                                                           controls
+                                                           preload="metadata"
+                                                           src="/projects/${project.id}/clips/${clip.id}/vertical/watch"></video>
+                                                </c:if>
                                                 <div class="d-flex flex-wrap gap-2">
                                                     <a class="btn btn-outline-info btn-sm"
-                                                       href="/projects/${project.id}/clips/${clip.id}/download">Baixar</a>
+                                                       href="/projects/${project.id}/clips/${clip.id}/download">Baixar horizontal</a>
+                                                    <c:if test="${clip.verticalOutputPath != null}">
+                                                        <a class="btn btn-outline-info btn-sm"
+                                                           href="/projects/${project.id}/clips/${clip.id}/vertical/download">Baixar vertical</a>
+                                                    </c:if>
+                                                    <c:if test="${instagramConfigured}">
+                                                        <form action="/projects/${project.id}/clips/${clip.id}/post/INSTAGRAM" method="post" class="m-0">
+                                                            <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                                            <button class="btn btn-outline-light btn-sm" type="submit">Instagram</button>
+                                                        </form>
+                                                    </c:if>
+                                                    <c:if test="${youtubeConfigured}">
+                                                        <form action="/projects/${project.id}/clips/${clip.id}/post/YOUTUBE" method="post" class="m-0">
+                                                            <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                                            <button class="btn btn-outline-light btn-sm" type="submit">YouTube</button>
+                                                        </form>
+                                                    </c:if>
+                                                    <c:if test="${tiktokConfigured}">
+                                                        <form action="/projects/${project.id}/clips/${clip.id}/post/TIKTOK" method="post" class="m-0">
+                                                            <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                                            <button class="btn btn-outline-light btn-sm" type="submit">TikTok</button>
+                                                        </form>
+                                                    </c:if>
                                                     <form action="/projects/${project.id}/clips/${clip.id}/keep" method="post" class="m-0">
                                                         <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
                                                         <button class="btn btn-outline-success btn-sm" type="submit">Manter</button>
@@ -274,6 +456,40 @@
     const generationProgressBar = document.getElementById('generationProgressBar');
     const generationCurrentClip = document.getElementById('generationCurrentClip');
     const generationError = document.getElementById('generationError');
+    const verticalEnabled = document.getElementById('verticalEnabled');
+    const layersJson = document.getElementById('layersJson');
+    const sourceFrame = document.getElementById('sourceFrame');
+    const sourceSelection = document.getElementById('sourceSelection');
+    const targetFrame = document.getElementById('targetFrame');
+    const layerList = document.getElementById('layerList');
+    const addLayerButton = document.getElementById('addLayerButton');
+    const activeSourceLayerName = document.getElementById('activeSourceLayerName');
+    const activeTargetLayerName = document.getElementById('activeTargetLayerName');
+    const layerInputs = {
+        sourceX: document.getElementById('sourceX'),
+        sourceY: document.getElementById('sourceY'),
+        sourceWidth: document.getElementById('sourceWidth'),
+        sourceHeight: document.getElementById('sourceHeight'),
+        targetX: document.getElementById('targetX'),
+        targetY: document.getElementById('targetY'),
+        targetWidth: document.getElementById('targetWidth'),
+        targetHeight: document.getElementById('targetHeight')
+    };
+    const legacyFields = {
+        mainX: document.getElementById('mainX'),
+        mainY: document.getElementById('mainY'),
+        mainWidth: document.getElementById('mainWidth'),
+        mainHeight: document.getElementById('mainHeight'),
+        cameraX: document.getElementById('cameraX'),
+        cameraY: document.getElementById('cameraY'),
+        cameraWidth: document.getElementById('cameraWidth'),
+        cameraHeight: document.getElementById('cameraHeight')
+    };
+    const defaultPreviewUrl = '/projects/${project.id}/source/watch';
+    let activeLayerIndex = 0;
+    let verticalLayers = loadInitialLayers();
+    let sourceDragStart = null;
+    let currentPreviewUrl = defaultPreviewUrl;
 
     function onYouTubeIframeAPIReady() {
         player = new YT.Player('youtube-player');
@@ -300,6 +516,463 @@
         field.addEventListener('input', () => sanitizeTimeField(field));
     });
 
+    function clampPercent(value, min) {
+        const parsed = Number.parseInt(value || '0', 10);
+        if (Number.isNaN(parsed)) {
+            return min;
+        }
+        return Math.min(100, Math.max(min, parsed));
+    }
+
+    function defaultLayers() {
+        return [
+            {
+                name: 'Principal',
+                sourceX: 0, sourceY: 0, sourceWidth: 100, sourceHeight: 100,
+                targetX: clampPercent(legacyFields.mainX.value, 0),
+                targetY: clampPercent(legacyFields.mainY.value, 0),
+                targetWidth: clampPercent(legacyFields.mainWidth.value, 1),
+                targetHeight: clampPercent(legacyFields.mainHeight.value, 1),
+                zIndex: 0
+            },
+            {
+                name: 'Camera',
+                sourceX: clampPercent(legacyFields.cameraX.value, 0),
+                sourceY: clampPercent(legacyFields.cameraY.value, 0),
+                sourceWidth: clampPercent(legacyFields.cameraWidth.value, 1),
+                sourceHeight: clampPercent(legacyFields.cameraHeight.value, 1),
+                targetX: clampPercent(legacyFields.cameraX.value, 0),
+                targetY: clampPercent(legacyFields.cameraY.value, 0),
+                targetWidth: clampPercent(legacyFields.cameraWidth.value, 1),
+                targetHeight: clampPercent(legacyFields.cameraHeight.value, 1),
+                zIndex: 1
+            }
+        ];
+    }
+
+    function normalizeLayer(layer, index) {
+        const normalized = {
+            name: (layer.name || ('Layer ' + (index + 1))).toString().slice(0, 40),
+            sourceX: clampPercent(layer.sourceX, 0),
+            sourceY: clampPercent(layer.sourceY, 0),
+            sourceWidth: clampPercent(layer.sourceWidth, 1),
+            sourceHeight: clampPercent(layer.sourceHeight, 1),
+            targetX: clampPercent(layer.targetX, 0),
+            targetY: clampPercent(layer.targetY, 0),
+            targetWidth: clampPercent(layer.targetWidth, 1),
+            targetHeight: clampPercent(layer.targetHeight, 1),
+            zIndex: index
+        };
+        fitRect(normalized, 'source');
+        fitRect(normalized, 'target');
+        return normalized;
+    }
+
+    function loadInitialLayers() {
+        if (layersJson && layersJson.value) {
+            try {
+                const parsed = JSON.parse(layersJson.value);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    return parsed.map(normalizeLayer);
+                }
+            } catch (error) {
+                console.warn('Invalid vertical layers json', error);
+            }
+        }
+        return defaultLayers().map(normalizeLayer);
+    }
+
+    function fitRect(layer, prefix) {
+        const xKey = prefix + 'X';
+        const yKey = prefix + 'Y';
+        const widthKey = prefix + 'Width';
+        const heightKey = prefix + 'Height';
+        layer[widthKey] = Math.max(1, Math.min(layer[widthKey], 100 - layer[xKey]));
+        layer[heightKey] = Math.max(1, Math.min(layer[heightKey], 100 - layer[yKey]));
+    }
+
+    function syncLayerFromInputs() {
+        const layer = verticalLayers[activeLayerIndex];
+        if (!layer) {
+            return;
+        }
+        Object.entries(layerInputs).forEach(([key, input]) => {
+            layer[key] = clampPercent(input.value, key.endsWith('Width') || key.endsWith('Height') ? 1 : 0);
+        });
+        fitRect(layer, 'source');
+        fitRect(layer, 'target');
+        updateLayerInputs();
+        renderLayerEditor();
+    }
+
+    function updateLayerInputs() {
+        const layer = verticalLayers[activeLayerIndex];
+        if (!layer) {
+            return;
+        }
+        Object.entries(layerInputs).forEach(([key, input]) => {
+            input.value = layer[key];
+        });
+        activeSourceLayerName.textContent = layer.name;
+        activeTargetLayerName.textContent = layer.name;
+    }
+
+    function renderSourceSelection() {
+        const layer = verticalLayers[activeLayerIndex];
+        if (!layer || !sourceSelection) {
+            return;
+        }
+        sourceSelection.style.left = layer.sourceX + '%';
+        sourceSelection.style.top = layer.sourceY + '%';
+        sourceSelection.style.width = layer.sourceWidth + '%';
+        sourceSelection.style.height = layer.sourceHeight + '%';
+    }
+
+    function renderTargetFrame() {
+        if (!targetFrame) {
+            return;
+        }
+        targetFrame.innerHTML = '';
+        verticalLayers.forEach((layer, index) => {
+            const element = document.createElement('div');
+            element.className = 'position-absolute border rounded overflow-hidden ' + (index === activeLayerIndex ? 'border-info' : 'border-secondary');
+            element.style.left = layer.targetX + '%';
+            element.style.top = layer.targetY + '%';
+            element.style.width = layer.targetWidth + '%';
+            element.style.height = layer.targetHeight + '%';
+            element.style.zIndex = String(index + 1);
+
+            const canvas = document.createElement('canvas');
+            canvas.className = 'w-100 h-100';
+            canvas.dataset.layerCanvas = String(index);
+            canvas.width = Math.max(2, Math.round(layer.targetWidth * 6));
+            canvas.height = Math.max(2, Math.round(layer.targetHeight * 10));
+            element.appendChild(canvas);
+
+            const label = document.createElement('span');
+            label.className = 'position-absolute top-0 start-0 badge text-bg-dark rounded-0';
+            label.textContent = layer.name;
+            element.appendChild(label);
+            element.addEventListener('click', () => {
+                selectLayer(index, true);
+            });
+            targetFrame.appendChild(element);
+        });
+        refreshTargetCanvases();
+    }
+
+    function sourcePreviewVideo() {
+        return sourceFrame ? sourceFrame.querySelector('video') : null;
+    }
+
+    function initSourcePreviewEvents() {
+        const video = sourcePreviewVideo();
+        if (!video || video.dataset.previewEventsBound === 'true') {
+            return;
+        }
+        video.dataset.previewEventsBound = 'true';
+        ['loadedmetadata', 'loadeddata', 'seeked', 'canplay'].forEach((eventName) => {
+            video.addEventListener(eventName, refreshTargetCanvases);
+        });
+        nudgePreviewFrame(video);
+    }
+
+    function refreshTargetCanvases() {
+        const video = sourcePreviewVideo();
+        if (!video || !video.videoWidth || !video.videoHeight) {
+            return;
+        }
+        targetFrame.querySelectorAll('canvas[data-layer-canvas]').forEach((canvas) => {
+            const layer = verticalLayers[Number(canvas.dataset.layerCanvas)];
+            if (layer) {
+                drawLayerCanvas(canvas, layer, video);
+            }
+        });
+    }
+
+    function drawLayerCanvas(canvas, layer, video) {
+        const context = canvas.getContext('2d');
+        if (!context) {
+            return;
+        }
+        const sourceX = video.videoWidth * layer.sourceX / 100;
+        const sourceY = video.videoHeight * layer.sourceY / 100;
+        let sourceWidth = video.videoWidth * layer.sourceWidth / 100;
+        let sourceHeight = video.videoHeight * layer.sourceHeight / 100;
+        const targetAspect = canvas.width / canvas.height;
+        const sourceAspect = sourceWidth / sourceHeight;
+        let drawX = sourceX;
+        let drawY = sourceY;
+
+        if (sourceAspect > targetAspect) {
+            const fittedWidth = sourceHeight * targetAspect;
+            drawX += (sourceWidth - fittedWidth) / 2;
+            sourceWidth = fittedWidth;
+        } else if (sourceAspect < targetAspect) {
+            const fittedHeight = sourceWidth / targetAspect;
+            drawY += (sourceHeight - fittedHeight) / 2;
+            sourceHeight = fittedHeight;
+        }
+
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        try {
+            context.drawImage(video, drawX, drawY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+        } catch (error) {
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+        }
+    }
+
+    function nudgePreviewFrame(video) {
+        const seek = () => {
+            try {
+                video.currentTime = Math.min(0.25, Math.max(0, video.duration || 0));
+            } catch (error) {
+                // Some browsers reject seeking before enough data is buffered.
+            }
+        };
+        if (video.readyState >= 1) {
+            seek();
+        } else {
+            video.addEventListener('loadedmetadata', seek, {once: true});
+        }
+    }
+
+    function renderLayerList() {
+        layerList.innerHTML = '';
+        verticalLayers.forEach((layer, index) => {
+            const item = document.createElement('div');
+            item.className = 'list-group-item list-group-item-action bg-dark text-light border-secondary ' + (index === activeLayerIndex ? 'active' : '');
+            item.innerHTML = '<div class="d-flex align-items-center gap-2">'
+                + '<button class="btn btn-outline-light btn-sm" type="button" data-layer-up="' + index + '">Up</button>'
+                + '<button class="btn btn-outline-light btn-sm" type="button" data-layer-down="' + index + '">Down</button>'
+                + '<input class="form-control form-control-sm" value="' + escapeHtml(layer.name) + '" data-layer-name="' + index + '">'
+                + '<button class="btn btn-outline-danger btn-sm" type="button" data-layer-remove="' + index + '">X</button>'
+                + '</div>';
+            item.addEventListener('click', (event) => {
+                if (event.target.matches('button')) {
+                    return;
+                }
+                selectLayer(index, true);
+            });
+            layerList.appendChild(item);
+        });
+    }
+
+    function updateLayerListActiveState() {
+        layerList.querySelectorAll('.list-group-item').forEach((item, index) => {
+            item.classList.toggle('active', index === activeLayerIndex);
+        });
+    }
+
+    function selectLayer(index, rerenderList) {
+        activeLayerIndex = index;
+        serializeLayers();
+        updateLayerInputs();
+        renderSourceSelection();
+        renderTargetFrame();
+        if (rerenderList) {
+            renderLayerList();
+        } else {
+            updateLayerListActiveState();
+        }
+    }
+
+    function escapeHtml(value) {
+        return value.replace(/[&<>"']/g, (char) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        })[char]);
+    }
+
+    function serializeLayers() {
+        verticalLayers = verticalLayers.map(normalizeLayer);
+        layersJson.value = JSON.stringify(verticalLayers);
+        const main = verticalLayers[0] || defaultLayers()[0];
+        const camera = verticalLayers[1] || defaultLayers()[1];
+        legacyFields.mainX.value = main.targetX;
+        legacyFields.mainY.value = main.targetY;
+        legacyFields.mainWidth.value = main.targetWidth;
+        legacyFields.mainHeight.value = main.targetHeight;
+        legacyFields.cameraX.value = camera.targetX;
+        legacyFields.cameraY.value = camera.targetY;
+        legacyFields.cameraWidth.value = camera.targetWidth;
+        legacyFields.cameraHeight.value = camera.targetHeight;
+    }
+
+    function renderLayerEditor() {
+        serializeLayers();
+        updateLayerInputs();
+        renderSourceSelection();
+        renderTargetFrame();
+        initSourcePreviewEvents();
+        renderLayerList();
+    }
+
+    function setVerticalPreset(values) {
+        if (verticalLayers.length < 2) {
+            verticalLayers.push(normalizeLayer({
+                name: 'Camera',
+                sourceX: 64, sourceY: 68, sourceWidth: 32, sourceHeight: 18,
+                targetX: 64, targetY: 68, targetWidth: 32, targetHeight: 18
+            }, 1));
+        }
+        Object.assign(verticalLayers[0], {
+            targetX: values.mainX, targetY: values.mainY, targetWidth: values.mainWidth, targetHeight: values.mainHeight
+        });
+        Object.assign(verticalLayers[1], {
+            targetX: values.cameraX, targetY: values.cameraY, targetWidth: values.cameraWidth, targetHeight: values.cameraHeight
+        });
+        verticalLayers = verticalLayers.map(normalizeLayer);
+        renderLayerEditor();
+    }
+
+    Object.values(layerInputs).forEach((field) => {
+        field.addEventListener('input', syncLayerFromInputs);
+    });
+
+    document.querySelectorAll('[data-vertical-preset]').forEach((button) => {
+        button.addEventListener('click', () => {
+            if (button.dataset.verticalPreset === 'split') {
+                setVerticalPreset({
+                    mainX: 0, mainY: 0, mainWidth: 100, mainHeight: 62,
+                    cameraX: 0, cameraY: 62, cameraWidth: 100, cameraHeight: 38
+                });
+            } else if (button.dataset.verticalPreset === 'camera-bottom') {
+                setVerticalPreset({
+                    mainX: 0, mainY: 0, mainWidth: 100, mainHeight: 100,
+                    cameraX: 58, cameraY: 72, cameraWidth: 38, cameraHeight: 21
+                });
+            } else {
+                setVerticalPreset({
+                    mainX: 0, mainY: 0, mainWidth: 100, mainHeight: 100,
+                    cameraX: 64, cameraY: 68, cameraWidth: 32, cameraHeight: 18
+                });
+            }
+        });
+    });
+
+    function setVerticalPreviewVideo(url) {
+        const previewUrl = url || defaultPreviewUrl;
+        currentPreviewUrl = previewUrl;
+        sourceFrame.querySelectorAll('video').forEach((video) => {
+            if (video.getAttribute('src') === previewUrl) {
+                nudgePreviewFrame(video);
+                refreshTargetCanvases();
+                return;
+            }
+            video.setAttribute('src', previewUrl);
+            video.preload = 'auto';
+            initSourcePreviewEvents();
+            video.load();
+            nudgePreviewFrame(video);
+            refreshTargetCanvases();
+        });
+    }
+
+    function sourcePoint(event) {
+        const rect = sourceFrame.getBoundingClientRect();
+        return {
+            x: Math.min(100, Math.max(0, ((event.clientX - rect.left) / rect.width) * 100)),
+            y: Math.min(100, Math.max(0, ((event.clientY - rect.top) / rect.height) * 100))
+        };
+    }
+
+    sourceFrame.addEventListener('pointerdown', (event) => {
+        sourceDragStart = sourcePoint(event);
+        sourceFrame.setPointerCapture(event.pointerId);
+    });
+
+    sourceFrame.addEventListener('pointermove', (event) => {
+        if (!sourceDragStart) {
+            return;
+        }
+        const point = sourcePoint(event);
+        const layer = verticalLayers[activeLayerIndex];
+        layer.sourceX = Math.round(Math.min(sourceDragStart.x, point.x));
+        layer.sourceY = Math.round(Math.min(sourceDragStart.y, point.y));
+        layer.sourceWidth = Math.max(1, Math.round(Math.abs(point.x - sourceDragStart.x)));
+        layer.sourceHeight = Math.max(1, Math.round(Math.abs(point.y - sourceDragStart.y)));
+        fitRect(layer, 'source');
+        updateLayerInputs();
+        renderSourceSelection();
+        serializeLayers();
+    });
+
+    sourceFrame.addEventListener('pointerup', (event) => {
+        sourceDragStart = null;
+        sourceFrame.releasePointerCapture(event.pointerId);
+    });
+
+    addLayerButton.addEventListener('click', () => {
+        const index = verticalLayers.length;
+        verticalLayers.push(normalizeLayer({
+            name: 'Layer ' + (index + 1),
+            sourceX: 0, sourceY: 0, sourceWidth: 100, sourceHeight: 100,
+            targetX: 0, targetY: 0, targetWidth: 100, targetHeight: 100
+        }, index));
+        activeLayerIndex = index;
+        renderLayerEditor();
+    });
+
+    layerList.addEventListener('click', (event) => {
+        const up = event.target.dataset.layerUp;
+        const down = event.target.dataset.layerDown;
+        const remove = event.target.dataset.layerRemove;
+        if (up !== undefined && Number(up) > 0) {
+            const index = Number(up);
+            [verticalLayers[index - 1], verticalLayers[index]] = [verticalLayers[index], verticalLayers[index - 1]];
+            activeLayerIndex = index - 1;
+            renderLayerEditor();
+        }
+        if (down !== undefined && Number(down) < verticalLayers.length - 1) {
+            const index = Number(down);
+            [verticalLayers[index + 1], verticalLayers[index]] = [verticalLayers[index], verticalLayers[index + 1]];
+            activeLayerIndex = index + 1;
+            renderLayerEditor();
+        }
+        if (remove !== undefined && verticalLayers.length > 1) {
+            verticalLayers.splice(Number(remove), 1);
+            activeLayerIndex = Math.min(activeLayerIndex, verticalLayers.length - 1);
+            renderLayerEditor();
+        }
+    });
+
+    layerList.addEventListener('input', (event) => {
+        const index = event.target.dataset.layerName;
+        if (index === undefined) {
+            return;
+        }
+        activeLayerIndex = Number(index);
+        verticalLayers[Number(index)].name = event.target.value || ('Layer ' + (Number(index) + 1));
+        serializeLayers();
+        updateLayerInputs();
+        renderTargetFrame();
+        updateLayerListActiveState();
+    });
+
+    layerList.addEventListener('focusin', (event) => {
+        const index = event.target.dataset.layerName;
+        if (index === undefined) {
+            return;
+        }
+        selectLayer(Number(index), false);
+    });
+
+    layersJson.form.addEventListener('submit', serializeLayers);
+    verticalEnabled.addEventListener('change', () => {
+        serializeLayers();
+        if (typeof layersJson.form.requestSubmit === 'function') {
+            layersJson.form.requestSubmit();
+        } else {
+            layersJson.form.submit();
+        }
+    });
+    renderLayerEditor();
+
     function resetClipForm() {
         clipId.value = '';
         clipTitle.value = '';
@@ -310,6 +983,7 @@
         clipFormTitle.textContent = 'Novo trecho';
         clipSubmitButton.textContent = 'Adicionar trecho';
         cancelClipEdit.classList.add('d-none');
+        setVerticalPreviewVideo(defaultPreviewUrl);
     }
 
     function seekYoutubeTo(seconds) {
@@ -329,6 +1003,7 @@
         clipFormTitle.textContent = 'Editar trecho';
         clipSubmitButton.textContent = 'Salvar trecho';
         cancelClipEdit.classList.remove('d-none');
+        setVerticalPreviewVideo(row.dataset.previewUrl);
         seekYoutubeTo(Number(row.dataset.startSeconds || 0));
         clipTitle.focus();
     }

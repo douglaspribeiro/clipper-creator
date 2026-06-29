@@ -32,6 +32,10 @@ public class StorageService {
         return projectDir(projectId).resolve("clips").resolve("clip-" + clipId + ".mp4");
     }
 
+    public Path verticalClipFile(Long projectId, Long clipId) {
+        return projectDir(projectId).resolve("clips").resolve("clip-" + clipId + "-vertical.mp4");
+    }
+
     public Path logFile(Long projectId, String name) {
         return projectDir(projectId).resolve("logs").resolve(name);
     }

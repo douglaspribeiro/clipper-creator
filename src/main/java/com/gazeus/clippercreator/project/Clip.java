@@ -38,6 +38,9 @@ public class Clip {
     @Column(name = "output_path", length = 1024)
     private String outputPath;
 
+    @Column(name = "vertical_output_path", length = 1024)
+    private String verticalOutputPath;
+
     @Column(name = "generated_file_keep", nullable = false)
     private boolean generatedFileKeep = true;
 
@@ -109,6 +112,10 @@ public class Clip {
         return outputPath;
     }
 
+    public String getVerticalOutputPath() {
+        return verticalOutputPath;
+    }
+
     public boolean isGeneratedFileKeep() {
         return generatedFileKeep;
     }
@@ -131,6 +138,10 @@ public class Clip {
         this.generatedFileKeep = true;
     }
 
+    public void markVerticalReady(String verticalOutputPath) {
+        this.verticalOutputPath = verticalOutputPath;
+    }
+
     public void markFailed() {
         this.status = ClipStatus.FAILED;
     }
@@ -142,6 +153,7 @@ public class Clip {
     public void clearGeneratedFile() {
         this.status = ClipStatus.CREATED;
         this.outputPath = null;
+        this.verticalOutputPath = null;
         this.generatedFileKeep = false;
     }
 
@@ -154,6 +166,7 @@ public class Clip {
         this.endSeconds = endSeconds;
         this.status = ClipStatus.CREATED;
         this.outputPath = null;
+        this.verticalOutputPath = null;
         this.generatedFileKeep = true;
     }
 }

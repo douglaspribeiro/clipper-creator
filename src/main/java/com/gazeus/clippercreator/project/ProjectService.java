@@ -3,6 +3,10 @@ package com.gazeus.clippercreator.project;
 import com.gazeus.clippercreator.model.User;
 import com.gazeus.clippercreator.media.MediaProcessingException;
 import com.gazeus.clippercreator.repository.UserRepository;
+import com.gazeus.clippercreator.settings.LayerSaveScope;
+import com.gazeus.clippercreator.settings.SettingsService;
+import com.gazeus.clippercreator.settings.UserVideoSettings;
+import com.gazeus.clippercreator.settings.VerticalLayerForm;
 import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -22,15 +26,18 @@ public class ProjectService {
     private final ClipRepository clipRepository;
     private final UserRepository userRepository;
     private final ClipGenerationService clipGenerationService;
+    private final SettingsService settingsService;
 
     public ProjectService(ProjectRepository projectRepository,
                           ClipRepository clipRepository,
                           UserRepository userRepository,
-                          ClipGenerationService clipGenerationService) {
+                          ClipGenerationService clipGenerationService,
+                          SettingsService settingsService) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
         this.userRepository = userRepository;
         this.clipGenerationService = clipGenerationService;
+        this.settingsService = settingsService;
     }
 
     @Transactional(readOnly = true)
@@ -45,6 +52,8 @@ public class ProjectService {
         String videoId = YoutubeUrlParser.extractVideoId(youtubeUrl)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid YouTube URL"));
         Project project = new Project(user, form.getTitle().trim(), youtubeUrl, videoId);
+        UserVideoSettings settings = settingsService.videoSettingsFor(user);
+        project.updateVerticalSettings(settings.isVerticalEnabled(), settings.layerSettings(), settings.getVerticalLayersJson());
         return projectRepository.save(project);
     }
 
@@ -106,6 +115,22 @@ public class ProjectService {
     }
 
     @Transactional
+    public void updateVerticalSettings(Long projectId, String email, VerticalLayerForm form, BindingResult bindingResult) {
+        validateLayer("main", form.getMainX(), form.getMainY(), form.getMainWidth(), form.getMainHeight(), bindingResult);
+        validateLayer("camera", form.getCameraX(), form.getCameraY(), form.getCameraWidth(), form.getCameraHeight(), bindingResult);
+        if (bindingResult.hasErrors()) {
+            return;
+        }
+
+        Project project = getForUser(projectId, email);
+        project.updateVerticalSettings(form.isVerticalEnabled(), form.toLayerSettings(), cleanOptional(form.getLayersJson()));
+        if (form.getSaveScope() == LayerSaveScope.GLOBAL) {
+            settingsService.videoSettingsFor(email)
+                    .updateVerticalSettings(form.isVerticalEnabled(), form.toLayerSettings(), cleanOptional(form.getLayersJson()));
+        }
+    }
+
+    @Transactional
     public void generateClips(Long projectId, String email) {
         generateClips(projectId, email, GenerationProgressSink.noop());
     }
@@ -133,6 +158,25 @@ public class ProjectService {
     public Resource clipStream(Long projectId, Long clipId, String email) {
         Clip clip = getClipForUser(projectId, clipId, email);
         return clipFileResource(clip);
+    }
+
+    @Transactional(readOnly = true)
+    public Resource verticalClipStream(Long projectId, Long clipId, String email) {
+        Clip clip = getClipForUser(projectId, clipId, email);
+        return clipFileResource(clip, clip.getVerticalOutputPath());
+    }
+
+    @Transactional(readOnly = true)
+    public Resource sourceStream(Long projectId, String email) {
+        Project project = getForUser(projectId, email);
+        if (project.getVideoPath() == null) {
+            throw new MediaProcessingException("Video original ainda nao esta pronto.");
+        }
+        Path path = Path.of(project.getVideoPath());
+        if (!Files.exists(path)) {
+            throw new MediaProcessingException("Arquivo original nao encontrado.");
+        }
+        return new FileSystemResource(path);
     }
 
     @Transactional
@@ -166,7 +210,14 @@ public class ProjectService {
         if (clip.getStatus() != ClipStatus.READY || clip.getOutputPath() == null) {
             throw new MediaProcessingException("Clip ainda nao esta pronto.");
         }
-        Path path = Path.of(clip.getOutputPath());
+        return clipFileResource(clip, clip.getOutputPath());
+    }
+
+    private Resource clipFileResource(Clip clip, String outputPath) {
+        if (clip.getStatus() != ClipStatus.READY || outputPath == null) {
+            throw new MediaProcessingException("Clip ainda nao esta pronto.");
+        }
+        Path path = Path.of(outputPath);
         if (!Files.exists(path)) {
             throw new MediaProcessingException("Arquivo do clip nao encontrado.");
         }
@@ -176,6 +227,9 @@ public class ProjectService {
     private void deleteClipFileIfExists(Clip clip) {
         try {
             Files.deleteIfExists(Path.of(clip.getOutputPath()));
+            if (clip.getVerticalOutputPath() != null) {
+                Files.deleteIfExists(Path.of(clip.getVerticalOutputPath()));
+            }
         } catch (java.io.IOException e) {
             throw new MediaProcessingException("Nao foi possivel apagar o arquivo do clip.");
         }
@@ -186,6 +240,19 @@ public class ProjectService {
             return null;
         }
         return value.trim();
+    }
+
+    private void validateLayer(String layer, Integer x, Integer y, Integer width, Integer height,
+                               BindingResult bindingResult) {
+        if (x == null || y == null || width == null || height == null) {
+            return;
+        }
+        if (x + width > 100) {
+            bindingResult.rejectValue(layer + "Width", "vertical.layer.width", "Largura passa do limite da tela");
+        }
+        if (y + height > 100) {
+            bindingResult.rejectValue(layer + "Height", "vertical.layer.height", "Altura passa do limite da tela");
+        }
     }
 
     private User loadUser(String email) {

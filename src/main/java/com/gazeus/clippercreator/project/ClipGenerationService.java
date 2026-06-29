@@ -3,7 +3,13 @@ package com.gazeus.clippercreator.project;
 import com.gazeus.clippercreator.media.MediaProcessingException;
 import com.gazeus.clippercreator.media.MediaToolProperties;
 import com.gazeus.clippercreator.media.ProcessRunner;
+import com.gazeus.clippercreator.settings.DownloadQuality;
+import com.gazeus.clippercreator.settings.LayerSettings;
+import com.gazeus.clippercreator.settings.SettingsService;
+import com.gazeus.clippercreator.settings.VerticalLayerConfig;
 import com.gazeus.clippercreator.storage.StorageService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -12,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -27,17 +34,23 @@ public class ClipGenerationService {
     private final StorageService storageService;
     private final MediaToolProperties mediaToolProperties;
     private final ProcessRunner processRunner;
+    private final SettingsService settingsService;
+    private final ObjectMapper objectMapper;
 
     public ClipGenerationService(ProjectRepository projectRepository,
                                  ClipRepository clipRepository,
                                  StorageService storageService,
                                  MediaToolProperties mediaToolProperties,
-                                 ProcessRunner processRunner) {
+                                 ProcessRunner processRunner,
+                                 SettingsService settingsService,
+                                 ObjectMapper objectMapper) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
         this.storageService = storageService;
         this.mediaToolProperties = mediaToolProperties;
         this.processRunner = processRunner;
+        this.settingsService = settingsService;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -119,7 +132,7 @@ public class ClipGenerationService {
         log.info("[project:{}] downloading original video. output={} log={}",
                 project.getId(), output, logFile.toAbsolutePath());
         try {
-            runYtDlp(project, output, logFile, "bv*[height<=720]+ba/b[height<=720]/b");
+            runYtDlp(project, output, logFile, downloadQuality(project).ytDlpFormat());
         } catch (MediaProcessingException e) {
             String logOutput = readLogFile(logFile);
             if (youtubeHasOnlyImages(logOutput)) {
@@ -164,7 +177,7 @@ public class ClipGenerationService {
                 project.getId(), clip.getId(), section, output, logFile.toAbsolutePath());
         deleteIncompleteOutput(output);
         try {
-            runYtDlpSection(project, output, logFile, "bv*[height<=720]+ba/b[height<=720]/b", section,
+            runYtDlpSection(project, output, logFile, downloadQuality(project).ytDlpFormat(), section,
                     "project:" + project.getId() + " clip:" + clip.getId() + " yt-dlp");
         } catch (MediaProcessingException e) {
             String logOutput = readLogFile(logFile);
@@ -237,7 +250,9 @@ public class ClipGenerationService {
     private void exportClip(Project project, Clip clip, Path original, int startSeconds, int endSeconds,
                             GenerationProgressSink progressSink) {
         Path output = storageService.clipFile(project.getId(), clip.getId()).toAbsolutePath();
+        Path verticalOutput = storageService.verticalClipFile(project.getId(), clip.getId()).toAbsolutePath();
         Path logFile = storageService.logFile(project.getId(), "ffmpeg-clip-" + clip.getId() + ".log");
+        Path verticalLogFile = storageService.logFile(project.getId(), "ffmpeg-clip-" + clip.getId() + "-vertical.log");
         progressSink.update("Gerando clip " + clip.getId() + ": " + clip.getTitle(), clip.getId());
         log.info("[project:{} clip:{}] exporting clip. range={}s-{}s input={} output={} log={}",
                 project.getId(), clip.getId(), startSeconds, endSeconds,
@@ -245,16 +260,17 @@ public class ClipGenerationService {
         clip.markExporting();
         clipRepository.saveAndFlush(clip);
         try {
-            processRunner.run(List.of(
-                    mediaToolProperties.getFfmpeg(),
-                    "-y",
-                    "-ss", String.valueOf(startSeconds),
-                    "-to", String.valueOf(endSeconds),
-                    "-i", original.toString(),
-                    "-c", "copy",
-                    output.toString()
-            ), logFile, "project:" + project.getId() + " clip:" + clip.getId() + " ffmpeg");
+            processRunner.run(horizontalFfmpegCommand(original, output, startSeconds, endSeconds),
+                    logFile, "project:" + project.getId() + " clip:" + clip.getId() + " ffmpeg");
             clip.markReady(output.toString());
+            if (project.isVerticalEnabled()) {
+                progressSink.update("Gerando versao vertical do clip " + clip.getId(), clip.getId());
+                log.info("[project:{} clip:{}] exporting vertical clip. input={} output={} log={}",
+                        project.getId(), clip.getId(), output, verticalOutput, verticalLogFile.toAbsolutePath());
+                processRunner.run(verticalFfmpegCommand(project, output, verticalOutput),
+                        verticalLogFile, "project:" + project.getId() + " clip:" + clip.getId() + " vertical ffmpeg");
+                clip.markVerticalReady(verticalOutput.toString());
+            }
             progressSink.update("Clip " + clip.getId() + " finalizado", clip.getId());
             log.info("[project:{} clip:{}] export finished. output={}", project.getId(), clip.getId(), output);
         } catch (RuntimeException e) {
@@ -278,6 +294,143 @@ public class ClipGenerationService {
         int minutes = (totalSeconds % 3600) / 60;
         int seconds = totalSeconds % 60;
         return "%02d:%02d:%02d".formatted(hours, minutes, seconds);
+    }
+
+    private List<String> horizontalFfmpegCommand(Path input, Path output, int startSeconds, int endSeconds) {
+        return List.of(
+                mediaToolProperties.getFfmpeg(),
+                "-y",
+                "-ss", String.valueOf(startSeconds),
+                "-to", String.valueOf(endSeconds),
+                "-i", input.toString(),
+                "-c", "copy",
+                output.toString()
+        );
+    }
+
+    private List<String> verticalFfmpegCommand(Project project, Path input, Path output) {
+        String filter = verticalLayerFilter(project);
+        return List.of(
+                mediaToolProperties.getFfmpeg(),
+                "-y",
+                "-i", input.toString(),
+                "-filter_complex", filter,
+                "-map", "[v]",
+                "-map", "0:a?",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "23",
+                "-c:a", "aac",
+                "-shortest",
+                output.toString()
+        );
+    }
+
+    private String verticalLayerFilter(Project project) {
+        List<VerticalLayerConfig> dynamicLayers = dynamicLayers(project);
+        if (!dynamicLayers.isEmpty()) {
+            return dynamicVerticalLayerFilter(dynamicLayers);
+        }
+        return fixedVerticalLayerFilter(project.layerSettings());
+    }
+
+    private String fixedVerticalLayerFilter(LayerSettings layers) {
+        int mainX = pixelsPosition(layers.mainX(), 1080);
+        int mainY = pixelsPosition(layers.mainY(), 1920);
+        int mainWidth = pixels(layers.mainWidth(), 1080);
+        int mainHeight = pixels(layers.mainHeight(), 1920);
+        int cameraX = pixelsPosition(layers.cameraX(), 1080);
+        int cameraY = pixelsPosition(layers.cameraY(), 1920);
+        int cameraWidth = pixels(layers.cameraWidth(), 1080);
+        int cameraHeight = pixels(layers.cameraHeight(), 1920);
+        return blurredBaseFilter()
+                + "[0:v]scale=" + mainWidth + ":" + mainHeight + ":force_original_aspect_ratio=increase,"
+                + "crop=" + mainWidth + ":" + mainHeight + "[main];"
+                + "[base][main]overlay=" + mainX + ":" + mainY + "[tmp];"
+                + "[0:v]scale=" + cameraWidth + ":" + cameraHeight + ":force_original_aspect_ratio=increase,"
+                + "crop=" + cameraWidth + ":" + cameraHeight + "[camera];"
+                + "[tmp][camera]overlay=" + cameraX + ":" + cameraY + "[v]";
+    }
+
+    private String dynamicVerticalLayerFilter(List<VerticalLayerConfig> layers) {
+        StringBuilder filter = new StringBuilder(blurredBaseFilter());
+        String previous = "base";
+        for (int i = 0; i < layers.size(); i++) {
+            VerticalLayerConfig layer = layers.get(i);
+            int targetX = pixelsPosition(layer.targetX(), 1080);
+            int targetY = pixelsPosition(layer.targetY(), 1920);
+            int targetWidth = pixels(layer.targetWidth(), 1080);
+            int targetHeight = pixels(layer.targetHeight(), 1920);
+            String sourceLabel = "src" + i;
+            String layerLabel = "layer" + i;
+            String outputLabel = i == layers.size() - 1 ? "v" : "tmp" + i;
+            filter.append("[0:v]")
+                    .append("crop=iw*").append(percent(layer.sourceWidth())).append(":ih*").append(percent(layer.sourceHeight()))
+                    .append(":iw*").append(percent(layer.sourceX())).append(":ih*").append(percent(layer.sourceY()))
+                    .append("[").append(sourceLabel).append("];")
+                    .append("[").append(sourceLabel).append("]")
+                    .append("scale=").append(targetWidth).append(":").append(targetHeight)
+                    .append(":force_original_aspect_ratio=increase,")
+                    .append("crop=").append(targetWidth).append(":").append(targetHeight)
+                    .append("[").append(layerLabel).append("];")
+                    .append("[").append(previous).append("][").append(layerLabel).append("]")
+                    .append("overlay=").append(targetX).append(":").append(targetY)
+                    .append("[").append(outputLabel).append("]");
+            if (i < layers.size() - 1) {
+                filter.append(";");
+            }
+            previous = outputLabel;
+        }
+        return filter.toString();
+    }
+
+    private String blurredBaseFilter() {
+        return "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+                + "crop=1080:1920,boxblur=24:2[base];";
+    }
+
+    private List<VerticalLayerConfig> dynamicLayers(Project project) {
+        String json = project.getVerticalLayersJson();
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<VerticalLayerConfig>>() {})
+                    .stream()
+                    .filter(this::validLayer)
+                    .sorted(Comparator.comparingInt(VerticalLayerConfig::zIndex))
+                    .toList();
+        } catch (IOException e) {
+            log.warn("[project:{}] invalid vertical layer json. falling back to fixed layers", project.getId(), e);
+            return List.of();
+        }
+    }
+
+    private boolean validLayer(VerticalLayerConfig layer) {
+        return layer.sourceWidth() > 0
+                && layer.sourceHeight() > 0
+                && layer.targetWidth() > 0
+                && layer.targetHeight() > 0
+                && layer.sourceX() + layer.sourceWidth() <= 100
+                && layer.sourceY() + layer.sourceHeight() <= 100
+                && layer.targetX() + layer.targetWidth() <= 100
+                && layer.targetY() + layer.targetHeight() <= 100;
+    }
+
+    private String percent(int value) {
+        return String.format(java.util.Locale.ROOT, "%.4f", Math.max(0, Math.min(100, value)) / 100.0);
+    }
+
+    private int pixels(int percent, int total) {
+        return Math.max(2, (total * percent) / 100);
+    }
+
+    private int pixelsPosition(int percent, int total) {
+        return Math.max(0, (total * percent) / 100);
+    }
+
+    private DownloadQuality downloadQuality(Project project) {
+        return settingsService.videoSettingsFor(project.getUser()).getDownloadQuality();
     }
 
     private int floorToMinute(int seconds) {

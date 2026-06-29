@@ -1,6 +1,7 @@
 package com.gazeus.clippercreator.project;
 
 import com.gazeus.clippercreator.model.User;
+import com.gazeus.clippercreator.settings.LayerSettings;
 import jakarta.persistence.*;
 
 import java.time.Instant;
@@ -48,6 +49,36 @@ public class Project {
 
     @Column(length = 32)
     private String resolution;
+
+    @Column(name = "vertical_enabled", nullable = false)
+    private boolean verticalEnabled;
+
+    @Column(name = "main_layer_x_percent", nullable = false)
+    private int mainLayerXPercent = 0;
+
+    @Column(name = "main_layer_y_percent", nullable = false)
+    private int mainLayerYPercent = 0;
+
+    @Column(name = "main_layer_width_percent", nullable = false)
+    private int mainLayerWidthPercent = 100;
+
+    @Column(name = "main_layer_height_percent", nullable = false)
+    private int mainLayerHeightPercent = 100;
+
+    @Column(name = "camera_layer_x_percent", nullable = false)
+    private int cameraLayerXPercent = 64;
+
+    @Column(name = "camera_layer_y_percent", nullable = false)
+    private int cameraLayerYPercent = 68;
+
+    @Column(name = "camera_layer_width_percent", nullable = false)
+    private int cameraLayerWidthPercent = 32;
+
+    @Column(name = "camera_layer_height_percent", nullable = false)
+    private int cameraLayerHeightPercent = 18;
+
+    @Column(name = "vertical_layers_json", columnDefinition = "TEXT")
+    private String verticalLayersJson;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -128,6 +159,46 @@ public class Project {
         return resolution;
     }
 
+    public boolean isVerticalEnabled() {
+        return verticalEnabled;
+    }
+
+    public int getMainLayerXPercent() {
+        return mainLayerXPercent;
+    }
+
+    public int getMainLayerYPercent() {
+        return mainLayerYPercent;
+    }
+
+    public int getMainLayerWidthPercent() {
+        return mainLayerWidthPercent;
+    }
+
+    public int getMainLayerHeightPercent() {
+        return mainLayerHeightPercent;
+    }
+
+    public int getCameraLayerXPercent() {
+        return cameraLayerXPercent;
+    }
+
+    public int getCameraLayerYPercent() {
+        return cameraLayerYPercent;
+    }
+
+    public int getCameraLayerWidthPercent() {
+        return cameraLayerWidthPercent;
+    }
+
+    public int getCameraLayerHeightPercent() {
+        return cameraLayerHeightPercent;
+    }
+
+    public String getVerticalLayersJson() {
+        return verticalLayersJson;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -163,5 +234,35 @@ public class Project {
         this.title = title;
         this.youtubeUrl = youtubeUrl;
         this.youtubeVideoId = youtubeVideoId;
+    }
+
+    public LayerSettings layerSettings() {
+        return new LayerSettings(
+                mainLayerXPercent,
+                mainLayerYPercent,
+                mainLayerWidthPercent,
+                mainLayerHeightPercent,
+                cameraLayerXPercent,
+                cameraLayerYPercent,
+                cameraLayerWidthPercent,
+                cameraLayerHeightPercent
+        );
+    }
+
+    public void updateVerticalSettings(boolean verticalEnabled, LayerSettings layers) {
+        updateVerticalSettings(verticalEnabled, layers, null);
+    }
+
+    public void updateVerticalSettings(boolean verticalEnabled, LayerSettings layers, String verticalLayersJson) {
+        this.verticalEnabled = verticalEnabled;
+        this.mainLayerXPercent = layers.mainX();
+        this.mainLayerYPercent = layers.mainY();
+        this.mainLayerWidthPercent = layers.mainWidth();
+        this.mainLayerHeightPercent = layers.mainHeight();
+        this.cameraLayerXPercent = layers.cameraX();
+        this.cameraLayerYPercent = layers.cameraY();
+        this.cameraLayerWidthPercent = layers.cameraWidth();
+        this.cameraLayerHeightPercent = layers.cameraHeight();
+        this.verticalLayersJson = verticalLayersJson;
     }
 }
