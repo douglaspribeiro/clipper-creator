@@ -51,4 +51,19 @@ class RegistrationControllerTest {
                 .andExpect(view().name("register"))
                 .andExpect(model().attributeHasFieldErrors("registerForm", "email"));
     }
+
+    @Test
+    void rejectsDuplicateEmail() throws Exception {
+        mockMvc.perform(post("/register").with(csrf())
+                        .param("email", "dupe@example.com")
+                        .param("password", "secret123"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(post("/register").with(csrf())
+                        .param("email", "dupe@example.com")
+                        .param("password", "secret123"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("register"))
+                .andExpect(model().attributeHasFieldErrors("registerForm", "email"));
+    }
 }
