@@ -37,6 +37,10 @@
     <div class="mb-3 small text-secondary">
         Arquivo original: <c:out value="${project.sourceFileStatus}"/>
     </div>
+    <c:set var="sourcePreviewUrl" value=""/>
+    <c:if test="${sourcePreviewAvailable}">
+        <c:set var="sourcePreviewUrl" value="/projects/${project.id}/source/watch"/>
+    </c:if>
     <c:if test="${generated}">
         <div class="alert alert-success">Clips gerados. O arquivo original foi marcado como elegivel para limpeza.</div>
     </c:if>
@@ -57,6 +61,9 @@
     </c:if>
     <c:if test="${clipDeleted}">
         <div class="alert alert-warning">Trecho excluido.</div>
+    </c:if>
+    <c:if test="${geminiImported}">
+        <div class="alert alert-success">${geminiImportedCount} item(ns) importado(s) do Gemini.</div>
     </c:if>
     <c:if test="${projectUpdated}">
         <div class="alert alert-success">Projeto atualizado.</div>
@@ -104,6 +111,35 @@
     <section class="border rounded p-3 mb-4">
         <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
             <div>
+                <h2 class="h5 mb-1">Gemini para cortes</h2>
+                <div class="small text-secondary">Copie o prompt, cole no Gemini junto com a analise da live e depois importe o JSON retornado.</div>
+            </div>
+            <button class="btn btn-outline-info btn-sm" type="button" id="copyGeminiPrompt">Copiar prompt</button>
+        </div>
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <label class="form-label" for="geminiPrompt">Prompt para copiar</label>
+                <textarea class="form-control font-monospace small" id="geminiPrompt" rows="14" readonly><c:out value="${geminiPrompt}"/></textarea>
+            </div>
+            <div class="col-lg-6">
+                <form:form action="/projects/${project.id}/gemini-import" method="post" modelAttribute="geminiImportForm" cssClass="d-grid gap-3">
+                    <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                    <div>
+                        <label class="form-label" for="geminiJson">JSON retornado pelo Gemini</label>
+                        <form:textarea path="json" cssClass="form-control font-monospace small" id="geminiJson" rows="14"/>
+                        <form:errors path="json" cssClass="text-danger small"/>
+                        <form:errors path="*" cssClass="text-danger small"/>
+                    </div>
+                    <div>
+                        <button class="btn btn-primary btn-sm" type="submit">Importar cortes e colecoes</button>
+                    </div>
+                </form:form>
+            </div>
+        </div>
+    </section>
+    <section class="border rounded p-3 mb-4">
+        <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+            <div>
                 <h2 class="h5 mb-1">Video vertical</h2>
                 <div class="small text-secondary">Formato 9:16 com video principal e camera.</div>
             </div>
@@ -126,14 +162,12 @@
                             <span class="badge text-bg-secondary" id="activeSourceLayerName">Principal</span>
                         </div>
                         <div class="bg-black rounded position-relative overflow-hidden" id="sourceFrame" style="aspect-ratio: 16 / 9;">
-                            <c:if test="${project.videoPath != null}">
-                                <video class="w-100 h-100"
-                                       muted
-                                       playsinline
-                                       preload="metadata"
-                                       src="/projects/${project.id}/source/watch"
-                                       style="object-fit: cover;"></video>
-                            </c:if>
+                            <video class="w-100 h-100"
+                                   muted
+                                   playsinline
+                                   preload="metadata"
+                                   <c:if test="${sourcePreviewAvailable}">src="${sourcePreviewUrl}"</c:if>
+                                   style="object-fit: cover;"></video>
                             <div class="position-absolute border border-warning bg-warning bg-opacity-25"
                                  id="sourceSelection"></div>
                         </div>
@@ -316,6 +350,70 @@
                     <form:input path="newCollectionName" cssClass="form-control" id="newCollectionName" maxlength="120"/>
                     <form:errors path="newCollectionName" cssClass="text-danger small"/>
                 </div>
+                <div class="border rounded p-3">
+                    <h3 class="h6 mb-3">Metadados</h3>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="category">Categoria</label>
+                            <form:input path="category" cssClass="form-control" id="category" maxlength="40"/>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="videoFormat">Formato</label>
+                            <form:select path="videoFormat" cssClass="form-select" id="videoFormat">
+                                <form:option value="" label=""/>
+                                <form:option value="horizontal" label="horizontal"/>
+                                <form:option value="vertical" label="vertical"/>
+                                <form:option value="ambos" label="ambos"/>
+                            </form:select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label" for="thumbnailText">Texto thumbnail</label>
+                            <form:input path="thumbnailText" cssClass="form-control" id="thumbnailText" maxlength="120"/>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="viralScore">Nota viral</label>
+                            <form:input path="viralScore" type="number" min="0" max="10" cssClass="form-control" id="viralScore"/>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label" for="objectiveVideo">Objetivo</label>
+                        <form:textarea path="objectiveVideo" cssClass="form-control" id="objectiveVideo" rows="2" maxlength="4000"/>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label" for="initialHook">Gancho inicial</label>
+                        <form:textarea path="initialHook" cssClass="form-control" id="initialHook" rows="2" maxlength="4000"/>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label" for="suggestedCaption">Legenda sugerida</label>
+                        <form:textarea path="suggestedCaption" cssClass="form-control" id="suggestedCaption" rows="2" maxlength="4000"/>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label" for="suggestedTags">Tags sugeridas</label>
+                        <form:textarea path="suggestedTags" cssClass="form-control" id="suggestedTags" rows="2" maxlength="4000"/>
+                    </div>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-4">
+                            <label class="form-label" for="mainEmotion">Emocao</label>
+                            <form:input path="mainEmotion" cssClass="form-control" id="mainEmotion" maxlength="120"/>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="retentionPotential">Ret.</label>
+                            <form:input path="retentionPotential" type="number" min="0" max="10" cssClass="form-control" id="retentionPotential"/>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="commentsPotential">Com.</label>
+                            <form:input path="commentsPotential" type="number" min="0" max="10" cssClass="form-control" id="commentsPotential"/>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="sharesPotential">Share</label>
+                            <form:input path="sharesPotential" type="number" min="0" max="10" cssClass="form-control" id="sharesPotential"/>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="subscribersPotential">Inscr.</label>
+                            <form:input path="subscribersPotential" type="number" min="0" max="10" cssClass="form-control" id="subscribersPotential"/>
+                        </div>
+                    </div>
+                </div>
                 <form:errors path="*" cssClass="text-danger small"/>
                 <button class="btn btn-primary" id="clipSubmitButton" type="submit">Adicionar trecho</button>
             </form:form>
@@ -369,6 +467,7 @@
                             <th>Nome</th>
                             <th>Descricao</th>
                             <th>Dicas</th>
+                            <th>Metadados</th>
                             <th>Inicio</th>
                             <th>Fim</th>
                             <th>Status</th>
@@ -394,6 +493,19 @@
                                 data-end-seconds="${clip.endSeconds}"
                                 data-collection-item="${clip.collectionItem}"
                                 data-collection-id="${clip.collection != null ? clip.collection.id : ''}"
+                                data-category="<c:out value='${clip.category}'/>"
+                                data-thumbnail-text="<c:out value='${clip.thumbnailText}'/>"
+                                data-video-format="<c:out value='${clip.videoFormat}'/>"
+                                data-objective-video="<c:out value='${clip.objectiveVideo}'/>"
+                                data-initial-hook="<c:out value='${clip.initialHook}'/>"
+                                data-suggested-caption="<c:out value='${clip.suggestedCaption}'/>"
+                                data-suggested-tags="<c:out value='${clip.suggestedTags}'/>"
+                                data-viral-score="<c:out value='${clip.viralScore}'/>"
+                                data-main-emotion="<c:out value='${clip.mainEmotion}'/>"
+                                data-retention-potential="<c:out value='${clip.retentionPotential}'/>"
+                                data-comments-potential="<c:out value='${clip.commentsPotential}'/>"
+                                data-shares-potential="<c:out value='${clip.sharesPotential}'/>"
+                                data-subscribers-potential="<c:out value='${clip.subscribersPotential}'/>"
                                 data-preview-url="${clipPreviewUrl}"
                                 data-clip-ready="${clip.status == 'READY'}"
                                 data-vertical-enabled="<c:out value='${clip.verticalEnabled}'/>"
@@ -401,6 +513,15 @@
                                 <td><c:out value="${clip.title}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.description}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.editingTips}"/></td>
+                                <td class="small">
+                                    <div><span class="badge text-bg-secondary"><c:out value="${clip.category}"/></span></div>
+                                    <c:if test="${not empty clip.thumbnailText}">
+                                        <div class="text-info"><c:out value="${clip.thumbnailText}"/></div>
+                                    </c:if>
+                                    <c:if test="${clip.viralScore != null}">
+                                        <div class="text-secondary">Viral: <c:out value="${clip.viralScore}"/></div>
+                                    </c:if>
+                                </td>
                                 <td><c:out value="${clip.startSeconds}"/>s</td>
                                 <td><c:out value="${clip.endSeconds}"/>s</td>
                                 <td><span class="badge text-bg-secondary"><c:out value="${clip.status}"/></span></td>
@@ -494,6 +615,12 @@
                                 <div>
                                     <h4 class="h6 mb-1"><c:out value="${collection.name}"/></h4>
                                     <div class="small text-secondary">${fn:length(collectionItems[collection.id])} trecho(s)</div>
+                                    <c:if test="${not empty collection.theme}">
+                                        <div class="small text-info"><c:out value="${collection.theme}"/></div>
+                                    </c:if>
+                                    <c:if test="${collection.viralScore != null}">
+                                        <div class="small text-secondary">Viral: <c:out value="${collection.viralScore}"/></div>
+                                    </c:if>
                                 </div>
                                 <c:if test="${collection.outputPath != null}">
                                     <div class="d-flex flex-wrap gap-2" data-ignore-clip-select>
@@ -538,6 +665,19 @@
                                             data-end-seconds="${clip.endSeconds}"
                                             data-collection-item="true"
                                             data-collection-id="${collection.id}"
+                                            data-category="<c:out value='${clip.category}'/>"
+                                            data-thumbnail-text="<c:out value='${clip.thumbnailText}'/>"
+                                            data-video-format="<c:out value='${clip.videoFormat}'/>"
+                                            data-objective-video="<c:out value='${clip.objectiveVideo}'/>"
+                                            data-initial-hook="<c:out value='${clip.initialHook}'/>"
+                                            data-suggested-caption="<c:out value='${clip.suggestedCaption}'/>"
+                                            data-suggested-tags="<c:out value='${clip.suggestedTags}'/>"
+                                            data-viral-score="<c:out value='${clip.viralScore}'/>"
+                                            data-main-emotion="<c:out value='${clip.mainEmotion}'/>"
+                                            data-retention-potential="<c:out value='${clip.retentionPotential}'/>"
+                                            data-comments-potential="<c:out value='${clip.commentsPotential}'/>"
+                                            data-shares-potential="<c:out value='${clip.sharesPotential}'/>"
+                                            data-subscribers-potential="<c:out value='${clip.subscribersPotential}'/>"
                                             data-preview-url="${clipPreviewUrl}"
                                             data-clip-ready="${clip.status == 'READY'}"
                                             data-vertical-enabled="<c:out value='${clip.verticalEnabled}'/>"
@@ -583,6 +723,23 @@
     const collectionItem = document.getElementById('collectionItem');
     const collectionId = document.getElementById('collectionId');
     const newCollectionName = document.getElementById('newCollectionName');
+    const metadataFields = {
+        category: document.getElementById('category'),
+        thumbnailText: document.getElementById('thumbnailText'),
+        videoFormat: document.getElementById('videoFormat'),
+        objectiveVideo: document.getElementById('objectiveVideo'),
+        initialHook: document.getElementById('initialHook'),
+        suggestedCaption: document.getElementById('suggestedCaption'),
+        suggestedTags: document.getElementById('suggestedTags'),
+        viralScore: document.getElementById('viralScore'),
+        mainEmotion: document.getElementById('mainEmotion'),
+        retentionPotential: document.getElementById('retentionPotential'),
+        commentsPotential: document.getElementById('commentsPotential'),
+        sharesPotential: document.getElementById('sharesPotential'),
+        subscribersPotential: document.getElementById('subscribersPotential')
+    };
+    const geminiPrompt = document.getElementById('geminiPrompt');
+    const copyGeminiPrompt = document.getElementById('copyGeminiPrompt');
     const generationProgress = document.getElementById('generationProgress');
     const generationStatusLabel = document.getElementById('generationStatusLabel');
     const generationMessage = document.getElementById('generationMessage');
@@ -621,7 +778,7 @@
         cameraWidth: document.getElementById('cameraWidth'),
         cameraHeight: document.getElementById('cameraHeight')
     };
-    const defaultPreviewUrl = '/projects/${project.id}/source/watch';
+    const defaultPreviewUrl = '${sourcePreviewUrl}';
     const projectVerticalAction = layersJson.form.getAttribute('action');
     const projectLayersJson = layersJson.value || '';
     const projectVerticalEnabled = verticalEnabled.checked;
@@ -658,6 +815,19 @@
         });
         field.addEventListener('input', () => sanitizeTimeField(field));
     });
+
+    if (copyGeminiPrompt && geminiPrompt) {
+        copyGeminiPrompt.addEventListener('click', () => {
+            geminiPrompt.select();
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(geminiPrompt.value);
+            } else {
+                document.execCommand('copy');
+            }
+            copyGeminiPrompt.textContent = 'Copiado';
+            setTimeout(() => copyGeminiPrompt.textContent = 'Copiar prompt', 1500);
+        });
+    }
 
     function clampPercent(value, min) {
         const parsed = Number.parseInt(value || '0', 10);
@@ -1044,6 +1214,12 @@
 
     function setVerticalPreviewVideo(url, clipStart) {
         const previewUrl = url || defaultPreviewUrl;
+        if (!previewUrl) {
+            currentPreviewUrl = '';
+            currentPreviewClipStart = 0;
+            refreshTargetCanvases();
+            return;
+        }
         currentPreviewUrl = previewUrl;
         currentPreviewClipStart = Number(clipStart || 0);
         sourceFrame.querySelectorAll('video').forEach((video) => {
@@ -1205,6 +1381,7 @@
         collectionItem.checked = false;
         collectionId.value = '';
         newCollectionName.value = '';
+        Object.values(metadataFields).forEach((field) => field.value = '');
         clipFormTitle.textContent = 'Novo trecho';
         clipSubmitButton.textContent = 'Adicionar trecho';
         cancelClipEdit.classList.add('d-none');
@@ -1232,6 +1409,19 @@
         collectionItem.checked = row.dataset.collectionItem === 'true';
         collectionId.value = row.dataset.collectionId || '';
         newCollectionName.value = '';
+        metadataFields.category.value = row.dataset.category || '';
+        metadataFields.thumbnailText.value = row.dataset.thumbnailText || '';
+        metadataFields.videoFormat.value = row.dataset.videoFormat || '';
+        metadataFields.objectiveVideo.value = row.dataset.objectiveVideo || '';
+        metadataFields.initialHook.value = row.dataset.initialHook || '';
+        metadataFields.suggestedCaption.value = row.dataset.suggestedCaption || '';
+        metadataFields.suggestedTags.value = row.dataset.suggestedTags || '';
+        metadataFields.viralScore.value = row.dataset.viralScore || '';
+        metadataFields.mainEmotion.value = row.dataset.mainEmotion || '';
+        metadataFields.retentionPotential.value = row.dataset.retentionPotential || '';
+        metadataFields.commentsPotential.value = row.dataset.commentsPotential || '';
+        metadataFields.sharesPotential.value = row.dataset.sharesPotential || '';
+        metadataFields.subscribersPotential.value = row.dataset.subscribersPotential || '';
         clipFormTitle.textContent = 'Editar trecho';
         clipSubmitButton.textContent = 'Salvar trecho';
         cancelClipEdit.classList.remove('d-none');

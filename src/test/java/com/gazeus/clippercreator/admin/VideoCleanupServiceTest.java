@@ -27,6 +27,7 @@ class VideoCleanupServiceTest {
     void cleansEligibleSourcesExpiredClipsAndOrphanClipFiles() throws Exception {
         ProjectRepository projectRepository = mock(ProjectRepository.class);
         ClipRepository clipRepository = mock(ClipRepository.class);
+        ClipCollectionRepository clipCollectionRepository = mock(ClipCollectionRepository.class);
         StorageProperties storageProperties = new StorageProperties();
         storageProperties.setRoot(storageRoot);
         StorageService storageService = new StorageService(storageProperties);
@@ -58,8 +59,9 @@ class VideoCleanupServiceTest {
 
         when(projectRepository.findAll()).thenReturn(List.of(project));
         when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(expiredClip));
+        when(clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of());
 
-        VideoCleanupResult result = new VideoCleanupService(projectRepository, clipRepository, storageService)
+        VideoCleanupResult result = new VideoCleanupService(projectRepository, clipRepository, clipCollectionRepository, storageService)
                 .cleanEligibleVideos();
 
         assertThat(result.getProjectsCleaned()).isEqualTo(1);

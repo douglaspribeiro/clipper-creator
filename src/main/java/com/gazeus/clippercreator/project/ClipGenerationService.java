@@ -135,7 +135,8 @@ public class ClipGenerationService {
         for (ClipCollection collection : clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project)) {
             List<Clip> items = clipRepository.findByCollectionOrderByCollectionOrderAscCreatedAtAsc(collection);
             List<Clip> readyItems = items.stream()
-                    .filter(clip -> clip.getOutputPath() != null && fileExistsWithContent(Path.of(clip.getOutputPath())))
+                    .filter(clip -> collectionItemPath(project, clip) != null
+                            && fileExistsWithContent(Path.of(collectionItemPath(project, clip))))
                     .toList();
             if (readyItems.isEmpty()) {
                 continue;
@@ -144,7 +145,7 @@ public class ClipGenerationService {
             Path output = storageService.collectionFile(project.getId(), collection.getId()).toAbsolutePath();
             Path listFile = storageService.collectionConcatListFile(project.getId(), collection.getId()).toAbsolutePath();
             Path logFile = storageService.logFile(project.getId(), "ffmpeg-collection-" + collection.getId() + ".log");
-            writeConcatList(listFile, readyItems);
+            writeConcatList(project, listFile, readyItems);
             processRunner.run(collectionConcatCommand(listFile, output),
                     logFile, "project:" + project.getId() + " collection:" + collection.getId() + " ffmpeg");
             collection.markReady(output.toString());
@@ -152,19 +153,26 @@ public class ClipGenerationService {
         }
     }
 
-    private void writeConcatList(Path listFile, List<Clip> clips) {
+    private void writeConcatList(Project project, Path listFile, List<Clip> clips) {
         try {
             Files.createDirectories(listFile.getParent());
             StringBuilder content = new StringBuilder();
             for (Clip clip : clips) {
                 content.append("file '")
-                        .append(Path.of(clip.getOutputPath()).toAbsolutePath().toString().replace("'", "'\\''"))
+                        .append(Path.of(collectionItemPath(project, clip)).toAbsolutePath().toString().replace("'", "'\\''"))
                         .append("'\n");
             }
             Files.writeString(listFile, content.toString());
         } catch (IOException e) {
             throw new MediaProcessingException("Nao foi possivel preparar a lista da colecao.", e);
         }
+    }
+
+    private String collectionItemPath(Project project, Clip clip) {
+        if (verticalEnabled(project, clip) && clip.getVerticalOutputPath() != null) {
+            return clip.getVerticalOutputPath();
+        }
+        return clip.getOutputPath();
     }
 
     private void downloadOriginal(Project project, Path output) {

@@ -8,6 +8,9 @@ import com.gazeus.clippercreator.settings.SettingsService;
 import com.gazeus.clippercreator.settings.UserVideoSettings;
 import com.gazeus.clippercreator.settings.VerticalLayerForm;
 import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -17,6 +20,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -28,19 +32,22 @@ public class ProjectService {
     private final UserRepository userRepository;
     private final ClipGenerationService clipGenerationService;
     private final SettingsService settingsService;
+    private final ObjectMapper objectMapper;
 
     public ProjectService(ProjectRepository projectRepository,
                           ClipRepository clipRepository,
                           ClipCollectionRepository clipCollectionRepository,
                           UserRepository userRepository,
                           ClipGenerationService clipGenerationService,
-                          SettingsService settingsService) {
+                          SettingsService settingsService,
+                          ObjectMapper objectMapper) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
         this.clipCollectionRepository = clipCollectionRepository;
         this.userRepository = userRepository;
         this.clipGenerationService = clipGenerationService;
         this.settingsService = settingsService;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -133,6 +140,7 @@ public class ProjectService {
                     collection,
                     order
             );
+            applyClipMetadata(clip, form);
             clearCollectionOutput(previousCollection);
             clearCollectionOutput(collection);
             return clip;
@@ -148,8 +156,60 @@ public class ProjectService {
         );
         clip.updateDetails(clip.getTitle(), clip.getDescription(), clip.getEditingTips(),
                 clip.getStartSeconds(), clip.getEndSeconds(), clipType, collection, collectionOrder);
+        applyClipMetadata(clip, form);
         clearCollectionOutput(collection);
         return clipRepository.save(clip);
+    }
+
+    @Transactional
+    public int importGeminiJson(Long projectId, String email, GeminiImportForm form) {
+        Project project = getForUser(projectId, email);
+        JsonNode root = parseGeminiJson(form.getJson());
+        updateProjectGeminiMetadata(project, root);
+        int created = 0;
+
+        JsonNode individualClips = root.path("cortes_individuais");
+        if (individualClips.isArray()) {
+            for (JsonNode clipNode : individualClips) {
+                Clip clip = buildClipFromGemini(project, clipNode, ClipType.INDIVIDUAL, null, null, null);
+                clipRepository.save(clip);
+                created++;
+            }
+        }
+
+        JsonNode collections = root.path("videos_colecao");
+        if (collections.isArray()) {
+            for (JsonNode collectionNode : collections) {
+                ClipCollection collection = new ClipCollection(project, text(collectionNode, "titulo", "Colecao", 120));
+                collection.updateGeminiMetadata(
+                        text(collectionNode, "thumbnail_text", null, 120),
+                        text(collectionNode, "tema", null, 255),
+                        text(collectionNode, "formato", null, 20),
+                        integer(collectionNode, "duracao_total_segundos"),
+                        text(collectionNode, "objetivo_video", null),
+                        text(collectionNode, "descricao", null),
+                        text(collectionNode, "gancho_inicial", null),
+                        textArray(collectionNode.path("dicas_edicao")),
+                        text(collectionNode, "legenda_sugerida", null),
+                        textArray(collectionNode.path("tags_sugeridas")),
+                        integer(collectionNode, "nota_viral")
+                );
+                collection = clipCollectionRepository.save(collection);
+                int order = 1;
+                JsonNode cuts = collectionNode.path("cortes");
+                if (cuts.isArray()) {
+                    for (JsonNode cutNode : cuts) {
+                        Clip clip = buildClipFromGemini(project, cutNode, ClipType.COLLECTION_ITEM,
+                                collection, order, collectionNode);
+                        clipRepository.save(clip);
+                        order++;
+                        created++;
+                    }
+                }
+            }
+        }
+
+        return created;
     }
 
     @Transactional
@@ -227,10 +287,7 @@ public class ProjectService {
         if (collection.getOutputPath() == null) {
             throw new MediaProcessingException("Colecao ainda nao foi gerada.");
         }
-        Path path = Path.of(collection.getOutputPath());
-        if (!Files.exists(path)) {
-            throw new MediaProcessingException("Arquivo da colecao nao encontrado.");
-        }
+        Path path = readableRegularFile(collection.getOutputPath(), "Arquivo da colecao nao encontrado.");
         return new FileSystemResource(path);
     }
 
@@ -240,11 +297,13 @@ public class ProjectService {
         if (project.getVideoPath() == null) {
             throw new MediaProcessingException("Video original ainda nao esta pronto.");
         }
-        Path path = Path.of(project.getVideoPath());
-        if (!Files.exists(path)) {
-            throw new MediaProcessingException("Arquivo original nao encontrado.");
-        }
+        Path path = readableRegularFile(project.getVideoPath(), "Arquivo original nao encontrado.");
         return new FileSystemResource(path);
+    }
+
+    public boolean isSourcePreviewAvailable(Project project) {
+        String videoPath = project.getVideoPath();
+        return videoPath != null && Files.isRegularFile(Path.of(videoPath)) && Files.isReadable(Path.of(videoPath));
     }
 
     @Transactional
@@ -287,11 +346,16 @@ public class ProjectService {
         if (clip.getStatus() != ClipStatus.READY || outputPath == null) {
             throw new MediaProcessingException("Clip ainda nao esta pronto.");
         }
-        Path path = Path.of(outputPath);
-        if (!Files.exists(path)) {
-            throw new MediaProcessingException("Arquivo do clip nao encontrado.");
-        }
+        Path path = readableRegularFile(outputPath, "Arquivo do clip nao encontrado.");
         return new FileSystemResource(path);
+    }
+
+    private Path readableRegularFile(String outputPath, String missingMessage) {
+        Path path = Path.of(outputPath);
+        if (!Files.isRegularFile(path) || !Files.isReadable(path)) {
+            throw new MediaProcessingException(missingMessage);
+        }
+        return path;
     }
 
     private void deleteClipFileIfExists(Clip clip) {
@@ -310,6 +374,177 @@ public class ProjectService {
             return null;
         }
         return value.trim();
+    }
+
+    private void applyClipMetadata(Clip clip, ClipForm form) {
+        clip.updateGeminiMetadata(
+                cleanOptional(form.getCategory()),
+                cleanOptional(form.getThumbnailText()),
+                cleanOptional(form.getVideoFormat()),
+                cleanOptional(form.getObjectiveVideo()),
+                cleanOptional(form.getInitialHook()),
+                cleanOptional(form.getSuggestedCaption()),
+                cleanOptional(form.getSuggestedTags()),
+                form.getViralScore(),
+                cleanOptional(form.getMainEmotion()),
+                form.getRetentionPotential(),
+                form.getCommentsPotential(),
+                form.getSharesPotential(),
+                form.getSubscribersPotential()
+        );
+    }
+
+    private JsonNode parseGeminiJson(String rawValue) {
+        String json = extractJsonObject(rawValue == null ? "" : rawValue.trim());
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            if (!root.isObject()) {
+                throw new MediaProcessingException("JSON do Gemini precisa ser um objeto.");
+            }
+            return root;
+        } catch (JsonProcessingException e) {
+            throw new MediaProcessingException("JSON do Gemini invalido. Cole um JSON valido e parseavel.");
+        }
+    }
+
+    private String extractJsonObject(String value) {
+        int start = value.indexOf('{');
+        int end = value.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            throw new MediaProcessingException("Nao encontrei um objeto JSON na resposta colada.");
+        }
+        return value.substring(start, end + 1);
+    }
+
+    private void updateProjectGeminiMetadata(Project project, JsonNode root) {
+        try {
+            JsonNode videoInfo = root.path("video_info");
+            JsonNode ranking = root.path("ranking_final");
+            project.updateGeminiAnalysis(
+                    videoInfo.isMissingNode() ? null : objectMapper.writeValueAsString(videoInfo),
+                    ranking.isMissingNode() ? null : objectMapper.writeValueAsString(ranking)
+            );
+        } catch (JsonProcessingException e) {
+            throw new MediaProcessingException("Nao foi possivel salvar os metadados do Gemini.");
+        }
+    }
+
+    private Clip buildClipFromGemini(Project project, JsonNode node, ClipType clipType,
+                                     ClipCollection collection, Integer collectionOrder,
+                                     JsonNode collectionNode) {
+        int start = requiredInteger(node, "inicio_segundos");
+        int end = requiredInteger(node, "fim_segundos");
+        if (end <= start) {
+            throw new MediaProcessingException("JSON do Gemini possui corte com fim menor ou igual ao inicio.");
+        }
+        String title = clipType == ClipType.INDIVIDUAL
+                ? text(node, "titulo", fallbackTitle(node, start, end), 120)
+                : collectionItemTitle(collectionNode, node, collectionOrder);
+        Clip clip = new Clip(
+                project,
+                title,
+                text(node, "descricao", null),
+                textArray(firstPresent(node.path("dicas_edicao"), collectionNode == null ? null : collectionNode.path("dicas_edicao"))),
+                start,
+                end
+        );
+        clip.updateDetails(clip.getTitle(), clip.getDescription(), clip.getEditingTips(),
+                start, end, clipType, collection, collectionOrder);
+        JsonNode metadataSource = collectionNode == null ? node : collectionNode;
+        JsonNode potential = node.path("potencial");
+        clip.updateGeminiMetadata(
+                text(node, "categoria", null, 40),
+                text(metadataSource, "thumbnail_text", null, 120),
+                text(metadataSource, "formato", null, 20),
+                text(metadataSource, "objetivo_video", null),
+                text(metadataSource, "gancho_inicial", null),
+                text(metadataSource, "legenda_sugerida", null),
+                textArray(metadataSource.path("tags_sugeridas")),
+                integer(metadataSource, "nota_viral"),
+                text(node, "emocao_principal", null, 120),
+                integer(potential, "retencao"),
+                integer(potential, "comentarios"),
+                integer(potential, "compartilhamentos"),
+                integer(potential, "inscritos")
+        );
+        return clip;
+    }
+
+    private String fallbackTitle(JsonNode node, int start, int end) {
+        String category = text(node, "categoria", "Trecho", 40);
+        return category + " " + start + "s-" + end + "s";
+    }
+
+    private String collectionItemTitle(JsonNode collectionNode, JsonNode node, Integer order) {
+        String collectionTitle = text(collectionNode, "titulo", "Colecao", 80);
+        String category = text(node, "categoria", "trecho", 40);
+        return truncate(collectionTitle + " #" + order + " - " + category, 120);
+    }
+
+    private JsonNode firstPresent(JsonNode primary, JsonNode fallback) {
+        if (primary != null && !primary.isMissingNode() && !primary.isNull()) {
+            return primary;
+        }
+        return fallback;
+    }
+
+    private int requiredInteger(JsonNode node, String fieldName) {
+        Integer value = integer(node, fieldName);
+        if (value == null) {
+            throw new MediaProcessingException("JSON do Gemini sem campo obrigatorio: " + fieldName);
+        }
+        return value;
+    }
+
+    private Integer integer(JsonNode node, String fieldName) {
+        if (node == null || node.isMissingNode() || !node.has(fieldName) || node.get(fieldName).isNull()) {
+            return null;
+        }
+        JsonNode value = node.get(fieldName);
+        if (value.isInt() || value.isLong()) {
+            return value.asInt();
+        }
+        if (value.isTextual() && !value.asText().isBlank()) {
+            try {
+                return Integer.valueOf(value.asText().trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String text(JsonNode node, String fieldName, String fallback) {
+        return text(node, fieldName, fallback, 4000);
+    }
+
+    private String text(JsonNode node, String fieldName, String fallback, int maxLength) {
+        if (node == null || node.isMissingNode() || !node.has(fieldName) || node.get(fieldName).isNull()) {
+            return fallback;
+        }
+        String value = node.get(fieldName).asText();
+        return value == null || value.isBlank() ? fallback : truncate(value.trim(), maxLength);
+    }
+
+    private String textArray(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        if (!node.isArray()) {
+            String value = node.asText();
+            return value == null || value.isBlank() ? null : truncate(value.trim(), 4000);
+        }
+        List<String> values = new ArrayList<>();
+        node.forEach(item -> {
+            if (!item.isNull() && !item.asText().isBlank()) {
+                values.add(item.asText().trim());
+            }
+        });
+        return values.isEmpty() ? null : truncate(String.join("\n", values), 4000);
+    }
+
+    private String truncate(String value, int maxLength) {
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
     private ClipCollection resolveCollection(Project project, ClipForm form, BindingResult bindingResult) {

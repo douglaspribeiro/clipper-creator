@@ -80,6 +80,12 @@ public class Project {
     @Column(name = "vertical_layers_json", columnDefinition = "TEXT")
     private String verticalLayersJson;
 
+    @Column(name = "gemini_video_info_json", columnDefinition = "TEXT")
+    private String geminiVideoInfoJson;
+
+    @Column(name = "gemini_ranking_json", columnDefinition = "TEXT")
+    private String geminiRankingJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -199,6 +205,14 @@ public class Project {
         return verticalLayersJson;
     }
 
+    public String getGeminiVideoInfoJson() {
+        return geminiVideoInfoJson;
+    }
+
+    public String getGeminiRankingJson() {
+        return geminiRankingJson;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -240,6 +254,11 @@ public class Project {
         this.title = title;
         this.youtubeUrl = youtubeUrl;
         this.youtubeVideoId = youtubeVideoId;
+    }
+
+    public void updateGeminiAnalysis(String videoInfoJson, String rankingJson) {
+        this.geminiVideoInfoJson = videoInfoJson;
+        this.geminiRankingJson = rankingJson;
     }
 
     public LayerSettings layerSettings() {

@@ -26,13 +26,16 @@ public class VideoCleanupService {
 
     private final ProjectRepository projectRepository;
     private final ClipRepository clipRepository;
+    private final ClipCollectionRepository clipCollectionRepository;
     private final StorageService storageService;
 
     public VideoCleanupService(ProjectRepository projectRepository,
                                ClipRepository clipRepository,
+                               ClipCollectionRepository clipCollectionRepository,
                                StorageService storageService) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
+        this.clipCollectionRepository = clipCollectionRepository;
         this.storageService = storageService;
     }
 
@@ -62,6 +65,7 @@ public class VideoCleanupService {
             }
 
             deleteOrphanClipFiles(project, keepClipFiles, filesDeleted, failures);
+            cleanExpiredCollections(project, clipCutoff, filesDeleted, failures);
 
             if (project.isSourceFileDeleteEligible()) {
                 deletePath(project.getVideoPath(), filesDeleted, failures);
@@ -77,6 +81,16 @@ public class VideoCleanupService {
                 filesDeleted.get(),
                 failures.get()
         );
+    }
+
+    private void cleanExpiredCollections(Project project, Instant cutoff,
+                                         AtomicInteger filesDeleted, AtomicInteger failures) {
+        for (ClipCollection collection : clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project)) {
+            if (collection.getOutputPath() != null && collection.getUpdatedAt().isBefore(cutoff)) {
+                deletePath(collection.getOutputPath(), filesDeleted, failures);
+                collection.clearOutput();
+            }
+        }
     }
 
     private void addExistingPath(Set<Path> paths, String rawPath) {

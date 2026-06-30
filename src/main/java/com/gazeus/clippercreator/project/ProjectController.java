@@ -151,6 +151,31 @@ public class ProjectController {
         return "redirect:/projects/" + projectId;
     }
 
+    @PostMapping("/projects/{projectId}/gemini-import")
+    public String importGemini(@PathVariable Long projectId,
+                               @Valid @ModelAttribute("geminiImportForm") GeminiImportForm geminiImportForm,
+                               BindingResult bindingResult,
+                               Authentication authentication,
+                               Model model,
+                               RedirectAttributes redirectAttributes) {
+        Project project = projectService.getForUser(projectId, authentication.getName());
+        if (bindingResult.hasErrors()) {
+            prepareProject(authentication, model, project, new ClipForm());
+            return "projects/show";
+        }
+        try {
+            int imported = projectService.importGeminiJson(projectId, authentication.getName(), geminiImportForm);
+            redirectAttributes.addFlashAttribute("geminiImported", true);
+            redirectAttributes.addFlashAttribute("geminiImportedCount", imported);
+        } catch (MediaProcessingException e) {
+            bindingResult.reject("gemini.invalid", e.getMessage());
+            model.addAttribute("geminiImportForm", geminiImportForm);
+            prepareProject(authentication, model, project, new ClipForm());
+            return "projects/show";
+        }
+        return "redirect:/projects/" + projectId;
+    }
+
     @PostMapping("/projects/{projectId}/clips/{clipId}/vertical")
     public String updateClipVertical(@PathVariable Long projectId,
                                      @PathVariable Long clipId,
@@ -308,7 +333,12 @@ public class ProjectController {
     @GetMapping("/projects/{projectId}/source/watch")
     public ResponseEntity<Resource> watchSource(@PathVariable Long projectId,
                                                 Authentication authentication) {
-        Resource resource = projectService.sourceStream(projectId, authentication.getName());
+        Resource resource;
+        try {
+            resource = projectService.sourceStream(projectId, authentication.getName());
+        } catch (MediaProcessingException e) {
+            return ResponseEntity.notFound().build();
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("video/mp4"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
@@ -381,8 +411,13 @@ public class ProjectController {
         model.addAttribute("email", authentication.getName());
         model.addAttribute("project", project);
         model.addAttribute("clipForm", clipForm);
+        if (!model.containsAttribute("geminiImportForm")) {
+            model.addAttribute("geminiImportForm", new GeminiImportForm());
+        }
+        model.addAttribute("geminiPrompt", geminiPrompt());
         model.addAttribute("projectEditForm", projectEditForm);
         model.addAttribute("verticalLayerForm", verticalLayerForm);
+        model.addAttribute("sourcePreviewAvailable", projectService.isSourcePreviewAvailable(project));
         model.addAttribute("clips", projectService.listIndividualClips(project));
         List<ClipCollection> collections = projectService.listCollections(project);
         model.addAttribute("collections", collections);
@@ -427,6 +462,108 @@ public class ProjectController {
     private boolean isYouTubeConfigured(Map<SocialPlatform, UserSocialAccount> socialAccounts) {
         UserSocialAccount account = socialAccounts.get(SocialPlatform.YOUTUBE);
         return account != null && account.isEnabled() && account.hasRefreshToken();
+    }
+
+    private String geminiPrompt() {
+        return """
+# FORMATO DE SAIDA OBRIGATORIO (JSON)
+
+Alem da analise textual, a resposta final DEVE obrigatoriamente conter um JSON valido e parseavel, sem comentarios e sem markdown dentro do JSON.
+
+O JSON sera utilizado posteriormente por sistemas automatizados para geracao de cortes, thumbnails e publicacao.
+
+A estrutura deve ser a seguinte:
+
+{
+  "video_info": {
+    "titulo_live": "",
+    "tipo_conteudo": "",
+    "data_analise": ""
+  },
+  "cortes_individuais": [
+    {
+      "prioridade": 1,
+      "categoria": "kill|clutch|fail|humor|chat|drama|opiniao|tutorial|win|meme|susto|outro",
+      "titulo": "",
+      "thumbnail_text": "",
+      "inicio_segundos": 0,
+      "fim_segundos": 0,
+      "duracao_segundos": 0,
+      "formato": "horizontal|vertical|ambos",
+      "objetivo_video": "",
+      "descricao": "",
+      "gancho_inicial": "",
+      "dicas_edicao": [""],
+      "legenda_sugerida": "",
+      "tags_sugeridas": [""],
+      "nota_viral": 0,
+      "emocao_principal": "",
+      "potencial": {
+        "retencao": 0,
+        "comentarios": 0,
+        "compartilhamentos": 0,
+        "inscritos": 0
+      }
+    }
+  ],
+  "videos_colecao": [
+    {
+      "prioridade": 1,
+      "categoria": "colecao",
+      "titulo": "",
+      "thumbnail_text": "",
+      "tema": "",
+      "formato": "horizontal|vertical|ambos",
+      "duracao_total_segundos": 0,
+      "objetivo_video": "",
+      "descricao": "",
+      "gancho_inicial": "",
+      "dicas_edicao": [""],
+      "legenda_sugerida": "",
+      "tags_sugeridas": [""],
+      "nota_viral": 0,
+      "cortes": [
+        {
+          "categoria": "kill|clutch|fail|humor|chat|drama|opiniao|tutorial|win|meme|susto|outro",
+          "inicio_segundos": 0,
+          "fim_segundos": 0,
+          "duracao_segundos": 0,
+          "descricao": ""
+        }
+      ]
+    }
+  ],
+  "ranking_final": {
+    "melhor_short": "",
+    "melhor_video_horizontal": "",
+    "melhor_colecao": "",
+    "maior_potencial_viral": "",
+    "maior_potencial_retencao": "",
+    "maior_potencial_comentarios": "",
+    "maior_potencial_compartilhamentos": ""
+  }
+}
+
+Campos adicionais:
+
+categoria deve usar obrigatoriamente uma destas categorias: kill, clutch, fail, humor, chat, drama, opiniao, tutorial, win, meme, susto, troll, rage, gameplay, historia, emocao, colecao, outro.
+
+thumbnail_text: maximo de 5 palavras, letras maiusculas preferencialmente, altamente emocional, facil de ler e focado em CTR.
+
+Regras obrigatorias:
+- O JSON deve ser valido.
+- Nao utilize comentarios.
+- Nao omita campos.
+- prioridade representa ordem de importancia.
+- tempos em segundos absolutos.
+- formato deve conter apenas horizontal, vertical ou ambos.
+- nota_viral de 0 a 10.
+- tags devem conter hashtags e palavras-chave.
+- videos_colecao devem conter a lista completa dos pequenos cortes utilizados.
+- Ordene tudo do maior potencial viral para o menor.
+- Priorize retencao, compartilhamentos, comentarios e CTR.
+- Pense como um editor profissional de canais gamers com milhoes de visualizacoes.
+""";
     }
 
     @ExceptionHandler(ProjectNotFoundException.class)

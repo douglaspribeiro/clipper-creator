@@ -42,6 +42,45 @@ public class Clip {
     @Column(name = "collection_order")
     private Integer collectionOrder;
 
+    @Column(length = 40)
+    private String category;
+
+    @Column(name = "thumbnail_text", length = 120)
+    private String thumbnailText;
+
+    @Column(name = "video_format", length = 20)
+    private String videoFormat;
+
+    @Column(name = "objective_video", columnDefinition = "TEXT")
+    private String objectiveVideo;
+
+    @Column(name = "initial_hook", columnDefinition = "TEXT")
+    private String initialHook;
+
+    @Column(name = "suggested_caption", columnDefinition = "TEXT")
+    private String suggestedCaption;
+
+    @Column(name = "suggested_tags", columnDefinition = "TEXT")
+    private String suggestedTags;
+
+    @Column(name = "viral_score")
+    private Integer viralScore;
+
+    @Column(name = "main_emotion", length = 120)
+    private String mainEmotion;
+
+    @Column(name = "retention_potential")
+    private Integer retentionPotential;
+
+    @Column(name = "comments_potential")
+    private Integer commentsPotential;
+
+    @Column(name = "shares_potential")
+    private Integer sharesPotential;
+
+    @Column(name = "subscribers_potential")
+    private Integer subscribersPotential;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private ClipStatus status;
@@ -135,6 +174,58 @@ public class Clip {
 
     public boolean isCollectionItem() {
         return clipType == ClipType.COLLECTION_ITEM;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public String getThumbnailText() {
+        return thumbnailText;
+    }
+
+    public String getVideoFormat() {
+        return videoFormat;
+    }
+
+    public String getObjectiveVideo() {
+        return objectiveVideo;
+    }
+
+    public String getInitialHook() {
+        return initialHook;
+    }
+
+    public String getSuggestedCaption() {
+        return suggestedCaption;
+    }
+
+    public String getSuggestedTags() {
+        return suggestedTags;
+    }
+
+    public Integer getViralScore() {
+        return viralScore;
+    }
+
+    public String getMainEmotion() {
+        return mainEmotion;
+    }
+
+    public Integer getRetentionPotential() {
+        return retentionPotential;
+    }
+
+    public Integer getCommentsPotential() {
+        return commentsPotential;
+    }
+
+    public Integer getSharesPotential() {
+        return sharesPotential;
+    }
+
+    public Integer getSubscribersPotential() {
+        return subscribersPotential;
     }
 
     public ClipStatus getStatus() {
@@ -231,5 +322,25 @@ public class Clip {
         this.outputPath = null;
         this.verticalOutputPath = null;
         this.generatedFileKeep = true;
+    }
+
+    public void updateGeminiMetadata(String category, String thumbnailText, String videoFormat,
+                                     String objectiveVideo, String initialHook, String suggestedCaption,
+                                     String suggestedTags, Integer viralScore, String mainEmotion,
+                                     Integer retentionPotential, Integer commentsPotential,
+                                     Integer sharesPotential, Integer subscribersPotential) {
+        this.category = category;
+        this.thumbnailText = thumbnailText;
+        this.videoFormat = videoFormat;
+        this.objectiveVideo = objectiveVideo;
+        this.initialHook = initialHook;
+        this.suggestedCaption = suggestedCaption;
+        this.suggestedTags = suggestedTags;
+        this.viralScore = viralScore;
+        this.mainEmotion = mainEmotion;
+        this.retentionPotential = retentionPotential;
+        this.commentsPotential = commentsPotential;
+        this.sharesPotential = sharesPotential;
+        this.subscribersPotential = subscribersPotential;
     }
 }
