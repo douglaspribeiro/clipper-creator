@@ -32,6 +32,17 @@ public class Clip {
     private Integer endSeconds;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "clip_type", nullable = false, length = 32)
+    private ClipType clipType = ClipType.INDIVIDUAL;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "collection_id")
+    private ClipCollection collection;
+
+    @Column(name = "collection_order")
+    private Integer collectionOrder;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private ClipStatus status;
 
@@ -110,6 +121,22 @@ public class Clip {
         return endSeconds;
     }
 
+    public ClipType getClipType() {
+        return clipType;
+    }
+
+    public ClipCollection getCollection() {
+        return collection;
+    }
+
+    public Integer getCollectionOrder() {
+        return collectionOrder;
+    }
+
+    public boolean isCollectionItem() {
+        return clipType == ClipType.COLLECTION_ITEM;
+    }
+
     public ClipStatus getStatus() {
         return status;
     }
@@ -186,11 +213,20 @@ public class Clip {
 
     public void updateDetails(String title, String description, String editingTips,
                               Integer startSeconds, Integer endSeconds) {
+        updateDetails(title, description, editingTips, startSeconds, endSeconds, ClipType.INDIVIDUAL, null, null);
+    }
+
+    public void updateDetails(String title, String description, String editingTips,
+                              Integer startSeconds, Integer endSeconds, ClipType clipType,
+                              ClipCollection collection, Integer collectionOrder) {
         this.title = title;
         this.description = description;
         this.editingTips = editingTips;
         this.startSeconds = startSeconds;
         this.endSeconds = endSeconds;
+        this.clipType = clipType;
+        this.collection = collection;
+        this.collectionOrder = collectionOrder;
         this.status = ClipStatus.CREATED;
         this.outputPath = null;
         this.verticalOutputPath = null;

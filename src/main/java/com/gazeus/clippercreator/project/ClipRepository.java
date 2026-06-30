@@ -9,5 +9,9 @@ public interface ClipRepository extends JpaRepository<Clip, Long> {
 
     List<Clip> findByProjectOrderByCreatedAtAsc(Project project);
 
+    List<Clip> findByProjectAndClipTypeOrderByCreatedAtAsc(Project project, ClipType clipType);
+
+    List<Clip> findByCollectionOrderByCollectionOrderAscCreatedAtAsc(ClipCollection collection);
+
     Optional<Clip> findByIdAndProject(Long id, Project project);
 }

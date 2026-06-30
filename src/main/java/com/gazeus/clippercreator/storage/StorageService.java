@@ -36,6 +36,14 @@ public class StorageService {
         return projectDir(projectId).resolve("clips").resolve("clip-" + clipId + "-vertical.mp4");
     }
 
+    public Path collectionFile(Long projectId, Long collectionId) {
+        return projectDir(projectId).resolve("collections").resolve("collection-" + collectionId + ".mp4");
+    }
+
+    public Path collectionConcatListFile(Long projectId, Long collectionId) {
+        return projectDir(projectId).resolve("collections").resolve("collection-" + collectionId + ".txt");
+    }
+
     public Path logFile(Long projectId, String name) {
         return projectDir(projectId).resolve("logs").resolve(name);
     }
@@ -44,6 +52,7 @@ public class StorageService {
         try {
             Files.createDirectories(projectDir(projectId).resolve("sources"));
             Files.createDirectories(projectDir(projectId).resolve("clips"));
+            Files.createDirectories(projectDir(projectId).resolve("collections"));
             Files.createDirectories(projectDir(projectId).resolve("logs"));
         } catch (IOException e) {
             throw new StorageException("Could not prepare storage for project " + projectId, e);

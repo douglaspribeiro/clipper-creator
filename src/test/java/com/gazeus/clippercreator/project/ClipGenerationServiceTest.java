@@ -198,6 +198,7 @@ class ClipGenerationServiceTest {
         return new ClipGenerationService(
                 projectRepository,
                 clipRepository,
+                mock(ClipCollectionRepository.class),
                 new StorageService(storageProperties),
                 mediaToolProperties,
                 processRunner,
@@ -220,6 +221,7 @@ class ClipGenerationServiceTest {
         return new ClipGenerationService(
                 projectRepository,
                 clipRepository,
+                mock(ClipCollectionRepository.class),
                 new StorageService(storageProperties),
                 mediaToolProperties,
                 processRunner,

@@ -284,6 +284,27 @@ public class ProjectController {
                 .body(resource);
     }
 
+    @GetMapping("/projects/{projectId}/collections/{collectionId}/download")
+    public ResponseEntity<Resource> downloadCollection(@PathVariable Long projectId,
+                                                       @PathVariable Long collectionId,
+                                                       Authentication authentication) {
+        Resource resource = projectService.collectionDownload(projectId, collectionId, authentication.getName());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
+    }
+
+    @GetMapping("/projects/{projectId}/collections/{collectionId}/watch")
+    public ResponseEntity<Resource> watchCollection(@PathVariable Long projectId,
+                                                    @PathVariable Long collectionId,
+                                                    Authentication authentication) {
+        Resource resource = projectService.collectionDownload(projectId, collectionId, authentication.getName());
+        return ResponseEntity.ok()
+                .contentType(MediaType.valueOf("video/mp4"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
+                .body(resource);
+    }
+
     @GetMapping("/projects/{projectId}/source/watch")
     public ResponseEntity<Resource> watchSource(@PathVariable Long projectId,
                                                 Authentication authentication) {
@@ -362,7 +383,13 @@ public class ProjectController {
         model.addAttribute("clipForm", clipForm);
         model.addAttribute("projectEditForm", projectEditForm);
         model.addAttribute("verticalLayerForm", verticalLayerForm);
-        model.addAttribute("clips", projectService.listClips(project));
+        model.addAttribute("clips", projectService.listIndividualClips(project));
+        List<ClipCollection> collections = projectService.listCollections(project);
+        model.addAttribute("collections", collections);
+        java.util.Map<Long, List<Clip>> collectionItems = new java.util.LinkedHashMap<>();
+        collections.forEach(collection -> collectionItems.put(collection.getId(), projectService.listCollectionItems(collection)));
+        model.addAttribute("collectionItems", collectionItems);
+        model.addAttribute("hasGenerationItems", !projectService.listClips(project).isEmpty());
         model.addAttribute("youtubeEmbedUrl", YoutubeUrlParser.embedUrl(projectEditForm.getYoutubeUrl()).orElse(""));
         Map<SocialPlatform, UserSocialAccount> socialAccounts = settingsService.socialAccountsByPlatform(authentication.getName());
         model.addAttribute("instagramConfigured", isConfigured(socialAccounts, SocialPlatform.INSTAGRAM));

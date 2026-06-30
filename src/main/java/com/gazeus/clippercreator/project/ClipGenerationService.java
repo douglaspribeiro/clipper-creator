@@ -31,6 +31,7 @@ public class ClipGenerationService {
 
     private final ProjectRepository projectRepository;
     private final ClipRepository clipRepository;
+    private final ClipCollectionRepository clipCollectionRepository;
     private final StorageService storageService;
     private final MediaToolProperties mediaToolProperties;
     private final ProcessRunner processRunner;
@@ -39,6 +40,7 @@ public class ClipGenerationService {
 
     public ClipGenerationService(ProjectRepository projectRepository,
                                  ClipRepository clipRepository,
+                                 ClipCollectionRepository clipCollectionRepository,
                                  StorageService storageService,
                                  MediaToolProperties mediaToolProperties,
                                  ProcessRunner processRunner,
@@ -46,6 +48,7 @@ public class ClipGenerationService {
                                  ObjectMapper objectMapper) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
+        this.clipCollectionRepository = clipCollectionRepository;
         this.storageService = storageService;
         this.mediaToolProperties = mediaToolProperties;
         this.processRunner = processRunner;
@@ -107,6 +110,7 @@ public class ClipGenerationService {
                     exportClip(project, clip, sourceSegment.path(), sourceSegment.relativeStart(), sourceSegment.relativeEnd(), progressSink);
                 }
             }
+            exportCollections(project, progressSink);
             progressSink.update("Finalizando geracao", null);
             project.markSourceDownloaded(fullOriginalAvailable
                     ? original.toString()
@@ -124,6 +128,42 @@ public class ClipGenerationService {
             projectRepository.save(project);
             log.error("[project:{}] clip generation failed", project.getId(), e);
             throw e;
+        }
+    }
+
+    private void exportCollections(Project project, GenerationProgressSink progressSink) {
+        for (ClipCollection collection : clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project)) {
+            List<Clip> items = clipRepository.findByCollectionOrderByCollectionOrderAscCreatedAtAsc(collection);
+            List<Clip> readyItems = items.stream()
+                    .filter(clip -> clip.getOutputPath() != null && fileExistsWithContent(Path.of(clip.getOutputPath())))
+                    .toList();
+            if (readyItems.isEmpty()) {
+                continue;
+            }
+            progressSink.update("Gerando colecao: " + collection.getName(), readyItems.getFirst().getId());
+            Path output = storageService.collectionFile(project.getId(), collection.getId()).toAbsolutePath();
+            Path listFile = storageService.collectionConcatListFile(project.getId(), collection.getId()).toAbsolutePath();
+            Path logFile = storageService.logFile(project.getId(), "ffmpeg-collection-" + collection.getId() + ".log");
+            writeConcatList(listFile, readyItems);
+            processRunner.run(collectionConcatCommand(listFile, output),
+                    logFile, "project:" + project.getId() + " collection:" + collection.getId() + " ffmpeg");
+            collection.markReady(output.toString());
+            clipCollectionRepository.save(collection);
+        }
+    }
+
+    private void writeConcatList(Path listFile, List<Clip> clips) {
+        try {
+            Files.createDirectories(listFile.getParent());
+            StringBuilder content = new StringBuilder();
+            for (Clip clip : clips) {
+                content.append("file '")
+                        .append(Path.of(clip.getOutputPath()).toAbsolutePath().toString().replace("'", "'\\''"))
+                        .append("'\n");
+            }
+            Files.writeString(listFile, content.toString());
+        } catch (IOException e) {
+            throw new MediaProcessingException("Nao foi possivel preparar a lista da colecao.", e);
         }
     }
 
@@ -343,6 +383,18 @@ public class ClipGenerationService {
                 "-crf", "23",
                 "-c:a", "aac",
                 "-shortest",
+                output.toString()
+        );
+    }
+
+    private List<String> collectionConcatCommand(Path listFile, Path output) {
+        return List.of(
+                mediaToolProperties.getFfmpeg(),
+                "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", listFile.toString(),
+                "-c", "copy",
                 output.toString()
         );
     }

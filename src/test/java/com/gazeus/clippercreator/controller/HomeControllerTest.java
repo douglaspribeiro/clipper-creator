@@ -2,7 +2,9 @@ package com.gazeus.clippercreator.controller;
 
 import com.gazeus.clippercreator.model.User;
 import com.gazeus.clippercreator.project.Clip;
+import com.gazeus.clippercreator.project.ClipCollectionRepository;
 import com.gazeus.clippercreator.project.ClipRepository;
+import com.gazeus.clippercreator.project.ClipType;
 import com.gazeus.clippercreator.project.GenerationJobRepository;
 import com.gazeus.clippercreator.project.Project;
 import com.gazeus.clippercreator.project.ProjectRepository;
@@ -45,6 +47,9 @@ class HomeControllerTest {
     ClipRepository clipRepository;
 
     @Autowired
+    ClipCollectionRepository clipCollectionRepository;
+
+    @Autowired
     GenerationJobRepository generationJobRepository;
 
     @Autowired
@@ -57,6 +62,7 @@ class HomeControllerTest {
     void setUp() {
         generationJobRepository.deleteAll();
         clipRepository.deleteAll();
+        clipCollectionRepository.deleteAll();
         projectRepository.deleteAll();
         userSocialAccountRepository.deleteAll();
         userVideoSettingsRepository.deleteAll();
@@ -169,6 +175,32 @@ class HomeControllerTest {
                     assertThat(clip.getStartSeconds()).isEqualTo(15);
                     assertThat(clip.getEndSeconds()).isEqualTo(45);
                     assertThat(clip.getStatus().name()).isEqualTo("CREATED");
+                });
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
+    void createsCollectionItemForProject() throws Exception {
+        Long projectId = createProject();
+
+        mockMvc.perform(post("/projects/{id}/clips", projectId).with(csrf())
+                        .param("title", "Momento engracado")
+                        .param("startSeconds", "15")
+                        .param("endSeconds", "45")
+                        .param("collectionItem", "true")
+                        .param("newCollectionName", "Engracados"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects/" + projectId));
+
+        assertThat(clipCollectionRepository.findAll())
+                .singleElement()
+                .satisfies(collection -> assertThat(collection.getName()).isEqualTo("Engracados"));
+        assertThat(clipRepository.findAll())
+                .singleElement()
+                .satisfies(clip -> {
+                    assertThat(clip.getClipType()).isEqualTo(ClipType.COLLECTION_ITEM);
+                    assertThat(clip.getCollection()).isNotNull();
+                    assertThat(clip.getCollectionOrder()).isEqualTo(1);
                 });
     }
 

@@ -24,17 +24,20 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final ClipRepository clipRepository;
+    private final ClipCollectionRepository clipCollectionRepository;
     private final UserRepository userRepository;
     private final ClipGenerationService clipGenerationService;
     private final SettingsService settingsService;
 
     public ProjectService(ProjectRepository projectRepository,
                           ClipRepository clipRepository,
+                          ClipCollectionRepository clipCollectionRepository,
                           UserRepository userRepository,
                           ClipGenerationService clipGenerationService,
                           SettingsService settingsService) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
+        this.clipCollectionRepository = clipCollectionRepository;
         this.userRepository = userRepository;
         this.clipGenerationService = clipGenerationService;
         this.settingsService = settingsService;
@@ -79,6 +82,21 @@ public class ProjectService {
         return clipRepository.findByProjectOrderByCreatedAtAsc(project);
     }
 
+    @Transactional(readOnly = true)
+    public List<Clip> listIndividualClips(Project project) {
+        return clipRepository.findByProjectAndClipTypeOrderByCreatedAtAsc(project, ClipType.INDIVIDUAL);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ClipCollection> listCollections(Project project) {
+        return clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Clip> listCollectionItems(ClipCollection collection) {
+        return clipRepository.findByCollectionOrderByCollectionOrderAscCreatedAtAsc(collection);
+    }
+
     @Transactional
     public Clip saveClip(Long projectId, String email, ClipForm form, BindingResult bindingResult) {
         if (form.getStartSeconds() != null && form.getEndSeconds() != null
@@ -90,16 +108,33 @@ public class ProjectService {
         }
 
         Project project = getForUser(projectId, email);
+        ClipCollection collection = resolveCollection(project, form, bindingResult);
+        if (bindingResult.hasErrors()) {
+            return null;
+        }
+        ClipType clipType = collection == null ? ClipType.INDIVIDUAL : ClipType.COLLECTION_ITEM;
+        Integer collectionOrder = collection == null
+                ? null
+                : clipRepository.findByCollectionOrderByCollectionOrderAscCreatedAtAsc(collection).size() + 1;
         if (form.getId() != null) {
             Clip clip = clipRepository.findByIdAndProject(form.getId(), project)
                     .orElseThrow(() -> new ProjectNotFoundException(projectId));
+            ClipCollection previousCollection = clip.getCollection();
+            Integer order = clip.getCollectionOrder() != null && collection != null && collection.equals(clip.getCollection())
+                    ? clip.getCollectionOrder()
+                    : collectionOrder;
             clip.updateDetails(
                     form.getTitle().trim(),
                     cleanOptional(form.getDescription()),
                     cleanOptional(form.getEditingTips()),
                     form.getStartSeconds(),
-                    form.getEndSeconds()
+                    form.getEndSeconds(),
+                    clipType,
+                    collection,
+                    order
             );
+            clearCollectionOutput(previousCollection);
+            clearCollectionOutput(collection);
             return clip;
         }
 
@@ -111,6 +146,9 @@ public class ProjectService {
                 form.getStartSeconds(),
                 form.getEndSeconds()
         );
+        clip.updateDetails(clip.getTitle(), clip.getDescription(), clip.getEditingTips(),
+                clip.getStartSeconds(), clip.getEndSeconds(), clipType, collection, collectionOrder);
+        clearCollectionOutput(collection);
         return clipRepository.save(clip);
     }
 
@@ -182,6 +220,21 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
+    public Resource collectionDownload(Long projectId, Long collectionId, String email) {
+        Project project = getForUser(projectId, email);
+        ClipCollection collection = clipCollectionRepository.findByIdAndProject(collectionId, project)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        if (collection.getOutputPath() == null) {
+            throw new MediaProcessingException("Colecao ainda nao foi gerada.");
+        }
+        Path path = Path.of(collection.getOutputPath());
+        if (!Files.exists(path)) {
+            throw new MediaProcessingException("Arquivo da colecao nao encontrado.");
+        }
+        return new FileSystemResource(path);
+    }
+
+    @Transactional(readOnly = true)
     public Resource sourceStream(Long projectId, String email) {
         Project project = getForUser(projectId, email);
         if (project.getVideoPath() == null) {
@@ -209,6 +262,7 @@ public class ProjectService {
         if (clip.getOutputPath() != null) {
             deleteClipFileIfExists(clip);
         }
+        clearCollectionOutput(clip.getCollection());
         clip.clearGeneratedFile();
     }
 
@@ -218,6 +272,7 @@ public class ProjectService {
         if (clip.getOutputPath() != null) {
             deleteClipFileIfExists(clip);
         }
+        clearCollectionOutput(clip.getCollection());
         clipRepository.delete(clip);
     }
 
@@ -255,6 +310,28 @@ public class ProjectService {
             return null;
         }
         return value.trim();
+    }
+
+    private ClipCollection resolveCollection(Project project, ClipForm form, BindingResult bindingResult) {
+        if (!form.isCollectionItem()) {
+            return null;
+        }
+        if (form.getCollectionId() != null) {
+            return clipCollectionRepository.findByIdAndProject(form.getCollectionId(), project)
+                    .orElseThrow(() -> new ProjectNotFoundException(project.getId()));
+        }
+        String collectionName = cleanOptional(form.getNewCollectionName());
+        if (collectionName == null) {
+            bindingResult.rejectValue("newCollectionName", "clip.collection.required", "Informe a colecao");
+            return null;
+        }
+        return clipCollectionRepository.save(new ClipCollection(project, collectionName));
+    }
+
+    private void clearCollectionOutput(ClipCollection collection) {
+        if (collection != null) {
+            collection.clearOutput();
+        }
     }
 
     private Clip updateClipVerticalLayout(Long projectId, Long clipId, String email,

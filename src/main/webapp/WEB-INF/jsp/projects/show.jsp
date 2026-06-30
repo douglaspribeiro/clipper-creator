@@ -1,6 +1,7 @@
 <%@ page contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ taglib prefix="form" uri="http://www.springframework.org/tags/form" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <!DOCTYPE html>
 <html lang="pt-br" data-bs-theme="dark">
 <head>
@@ -299,6 +300,22 @@
                         <form:errors path="endSeconds" cssClass="text-danger small"/>
                     </div>
                 </div>
+                <div class="border rounded p-3">
+                    <div class="form-check mb-3">
+                        <form:checkbox path="collectionItem" cssClass="form-check-input" id="collectionItem"/>
+                        <label class="form-check-label" for="collectionItem">Adicionar em colecao</label>
+                    </div>
+                    <label class="form-label" for="collectionId">Colecao existente</label>
+                    <form:select path="collectionId" cssClass="form-select" id="collectionId">
+                        <form:option value="" label="Criar nova ou manter sem colecao"/>
+                        <c:forEach items="${collections}" var="collection">
+                            <form:option value="${collection.id}" label="${collection.name}"/>
+                        </c:forEach>
+                    </form:select>
+                    <label class="form-label mt-3" for="newCollectionName">Nova colecao</label>
+                    <form:input path="newCollectionName" cssClass="form-control" id="newCollectionName" maxlength="120"/>
+                    <form:errors path="newCollectionName" cssClass="text-danger small"/>
+                </div>
                 <form:errors path="*" cssClass="text-danger small"/>
                 <button class="btn btn-primary" id="clipSubmitButton" type="submit">Adicionar trecho</button>
             </form:form>
@@ -313,7 +330,7 @@
                 <form action="/projects/${project.id}/generate" method="post" class="m-0">
                     <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
                     <c:choose>
-                        <c:when test="${empty clips}">
+                        <c:when test="${!hasGenerationItems}">
                             <button class="btn btn-success btn-sm" type="submit" disabled>Gerar clips</button>
                         </c:when>
                         <c:otherwise>
@@ -375,6 +392,8 @@
                                 data-editing-tips="<c:out value='${clip.editingTips}'/>"
                                 data-start-seconds="${clip.startSeconds}"
                                 data-end-seconds="${clip.endSeconds}"
+                                data-collection-item="${clip.collectionItem}"
+                                data-collection-id="${clip.collection != null ? clip.collection.id : ''}"
                                 data-preview-url="${clipPreviewUrl}"
                                 data-clip-ready="${clip.status == 'READY'}"
                                 data-vertical-enabled="<c:out value='${clip.verticalEnabled}'/>"
@@ -465,6 +484,88 @@
                 </div>
             </c:otherwise>
         </c:choose>
+        <c:if test="${not empty collections}">
+            <div class="mt-4">
+                <h3 class="h5 mb-3">Colecoes</h3>
+                <div class="d-grid gap-3">
+                    <c:forEach items="${collections}" var="collection">
+                        <div class="border rounded p-3">
+                            <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+                                <div>
+                                    <h4 class="h6 mb-1"><c:out value="${collection.name}"/></h4>
+                                    <div class="small text-secondary">${fn:length(collectionItems[collection.id])} trecho(s)</div>
+                                </div>
+                                <c:if test="${collection.outputPath != null}">
+                                    <div class="d-flex flex-wrap gap-2" data-ignore-clip-select>
+                                        <a class="btn btn-outline-info btn-sm"
+                                           href="/projects/${project.id}/collections/${collection.id}/download">Baixar colecao</a>
+                                    </div>
+                                </c:if>
+                            </div>
+                            <c:if test="${collection.outputPath != null}">
+                                <video class="w-100 rounded bg-black mb-3"
+                                       controls
+                                       preload="metadata"
+                                       src="/projects/${project.id}/collections/${collection.id}/watch"></video>
+                            </c:if>
+                            <div class="table-responsive">
+                                <table class="table table-dark table-sm align-middle mb-0">
+                                    <thead>
+                                    <tr>
+                                        <th>Ordem</th>
+                                        <th>Nome</th>
+                                        <th>Inicio</th>
+                                        <th>Fim</th>
+                                        <th>Status</th>
+                                        <th>Acoes</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    <c:forEach items="${collectionItems[collection.id]}" var="clip">
+                                        <c:set var="clipPreviewUrl" value=""/>
+                                        <c:if test="${clip.status == 'READY'}">
+                                            <c:set var="clipPreviewUrl" value="/projects/${project.id}/clips/${clip.id}/watch"/>
+                                        </c:if>
+                                        <tr class="clip-row"
+                                            id="clip-row-${clip.id}"
+                                            role="button"
+                                            tabindex="0"
+                                            data-clip-id="${clip.id}"
+                                            data-title="<c:out value='${clip.title}'/>"
+                                            data-description="<c:out value='${clip.description}'/>"
+                                            data-editing-tips="<c:out value='${clip.editingTips}'/>"
+                                            data-start-seconds="${clip.startSeconds}"
+                                            data-end-seconds="${clip.endSeconds}"
+                                            data-collection-item="true"
+                                            data-collection-id="${collection.id}"
+                                            data-preview-url="${clipPreviewUrl}"
+                                            data-clip-ready="${clip.status == 'READY'}"
+                                            data-vertical-enabled="<c:out value='${clip.verticalEnabled}'/>"
+                                            data-vertical-layers-json="<c:out value='${clip.verticalLayersJson}'/>">
+                                            <td><c:out value="${clip.collectionOrder}"/></td>
+                                            <td><c:out value="${clip.title}"/></td>
+                                            <td><c:out value="${clip.startSeconds}"/>s</td>
+                                            <td><c:out value="${clip.endSeconds}"/>s</td>
+                                            <td><span class="badge text-bg-secondary"><c:out value="${clip.status}"/></span></td>
+                                            <td>
+                                                <form action="/projects/${project.id}/clips/${clip.id}/delete"
+                                                      method="post"
+                                                      class="m-0"
+                                                      data-ignore-clip-select>
+                                                    <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                                    <button class="btn btn-outline-danger btn-sm" type="submit">Excluir</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    </c:forEach>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </c:forEach>
+                </div>
+            </div>
+        </c:if>
     </section>
 </main>
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -479,6 +580,9 @@
     const editingTips = document.getElementById('editingTips');
     const startSeconds = document.getElementById('startSeconds');
     const endSeconds = document.getElementById('endSeconds');
+    const collectionItem = document.getElementById('collectionItem');
+    const collectionId = document.getElementById('collectionId');
+    const newCollectionName = document.getElementById('newCollectionName');
     const generationProgress = document.getElementById('generationProgress');
     const generationStatusLabel = document.getElementById('generationStatusLabel');
     const generationMessage = document.getElementById('generationMessage');
@@ -1098,6 +1202,9 @@
         editingTips.value = '';
         startSeconds.value = '';
         endSeconds.value = '';
+        collectionItem.checked = false;
+        collectionId.value = '';
+        newCollectionName.value = '';
         clipFormTitle.textContent = 'Novo trecho';
         clipSubmitButton.textContent = 'Adicionar trecho';
         cancelClipEdit.classList.add('d-none');
@@ -1122,6 +1229,9 @@
         editingTips.value = row.dataset.editingTips || '';
         startSeconds.value = row.dataset.startSeconds || '';
         endSeconds.value = row.dataset.endSeconds || '';
+        collectionItem.checked = row.dataset.collectionItem === 'true';
+        collectionId.value = row.dataset.collectionId || '';
+        newCollectionName.value = '';
         clipFormTitle.textContent = 'Editar trecho';
         clipSubmitButton.textContent = 'Salvar trecho';
         cancelClipEdit.classList.remove('d-none');

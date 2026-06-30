@@ -27,6 +27,13 @@ public class ClipForm {
     @Min(1)
     private Integer endSeconds;
 
+    private boolean collectionItem;
+
+    private Long collectionId;
+
+    @Size(max = 120)
+    private String newCollectionName;
+
     public Long getId() {
         return id;
     }
@@ -73,5 +80,29 @@ public class ClipForm {
 
     public void setEndSeconds(Integer endSeconds) {
         this.endSeconds = endSeconds;
+    }
+
+    public boolean isCollectionItem() {
+        return collectionItem;
+    }
+
+    public void setCollectionItem(boolean collectionItem) {
+        this.collectionItem = collectionItem;
+    }
+
+    public Long getCollectionId() {
+        return collectionId;
+    }
+
+    public void setCollectionId(Long collectionId) {
+        this.collectionId = collectionId;
+    }
+
+    public String getNewCollectionName() {
+        return newCollectionName;
+    }
+
+    public void setNewCollectionName(String newCollectionName) {
+        this.newCollectionName = newCollectionName;
     }
 }
