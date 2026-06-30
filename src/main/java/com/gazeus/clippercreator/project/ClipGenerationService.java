@@ -263,11 +263,11 @@ public class ClipGenerationService {
             processRunner.run(horizontalFfmpegCommand(original, output, startSeconds, endSeconds),
                     logFile, "project:" + project.getId() + " clip:" + clip.getId() + " ffmpeg");
             clip.markReady(output.toString());
-            if (project.isVerticalEnabled()) {
+            if (verticalEnabled(project, clip)) {
                 progressSink.update("Gerando versao vertical do clip " + clip.getId(), clip.getId());
                 log.info("[project:{} clip:{}] exporting vertical clip. input={} output={} log={}",
                         project.getId(), clip.getId(), output, verticalOutput, verticalLogFile.toAbsolutePath());
-                processRunner.run(verticalFfmpegCommand(project, output, verticalOutput),
+                processRunner.run(verticalFfmpegCommand(project, clip, output, verticalOutput),
                         verticalLogFile, "project:" + project.getId() + " clip:" + clip.getId() + " vertical ffmpeg");
                 clip.markVerticalReady(verticalOutput.toString());
             }
@@ -289,6 +289,27 @@ public class ClipGenerationService {
         }
     }
 
+    public void regenerateVertical(Project project, Clip clip) {
+        if (!verticalEnabled(project, clip)) {
+            throw new MediaProcessingException("Geracao vertical esta desligada para este clip.");
+        }
+        if (clip.getStatus() != ClipStatus.READY || clip.getOutputPath() == null) {
+            throw new MediaProcessingException("Gere o clip horizontal antes de regerar o vertical.");
+        }
+        Path horizontal = Path.of(clip.getOutputPath()).toAbsolutePath();
+        if (!fileExistsWithContent(horizontal)) {
+            throw new MediaProcessingException("Arquivo horizontal do clip nao encontrado.");
+        }
+        Path verticalOutput = storageService.verticalClipFile(project.getId(), clip.getId()).toAbsolutePath();
+        Path verticalLogFile = storageService.logFile(project.getId(), "ffmpeg-clip-" + clip.getId() + "-vertical.log");
+        log.info("[project:{} clip:{}] regenerating vertical clip only. input={} output={} log={}",
+                project.getId(), clip.getId(), horizontal, verticalOutput, verticalLogFile.toAbsolutePath());
+        processRunner.run(verticalFfmpegCommand(project, clip, horizontal, verticalOutput),
+                verticalLogFile, "project:" + project.getId() + " clip:" + clip.getId() + " vertical ffmpeg");
+        clip.markVerticalReady(verticalOutput.toString());
+        clipRepository.save(clip);
+    }
+
     private String formatTimestamp(int totalSeconds) {
         int hours = totalSeconds / 3600;
         int minutes = (totalSeconds % 3600) / 60;
@@ -308,8 +329,8 @@ public class ClipGenerationService {
         );
     }
 
-    private List<String> verticalFfmpegCommand(Project project, Path input, Path output) {
-        String filter = verticalLayerFilter(project);
+    private List<String> verticalFfmpegCommand(Project project, Clip clip, Path input, Path output) {
+        String filter = verticalLayerFilter(project, clip);
         return List.of(
                 mediaToolProperties.getFfmpeg(),
                 "-y",
@@ -326,8 +347,8 @@ public class ClipGenerationService {
         );
     }
 
-    private String verticalLayerFilter(Project project) {
-        List<VerticalLayerConfig> dynamicLayers = dynamicLayers(project);
+    private String verticalLayerFilter(Project project, Clip clip) {
+        List<VerticalLayerConfig> dynamicLayers = dynamicLayers(project, clip);
         if (!dynamicLayers.isEmpty()) {
             return dynamicVerticalLayerFilter(dynamicLayers);
         }
@@ -389,8 +410,10 @@ public class ClipGenerationService {
                 + "crop=1080:1920,boxblur=24:2[base];";
     }
 
-    private List<VerticalLayerConfig> dynamicLayers(Project project) {
-        String json = project.getVerticalLayersJson();
+    private List<VerticalLayerConfig> dynamicLayers(Project project, Clip clip) {
+        String json = clip.getVerticalLayersJson() != null
+                ? clip.getVerticalLayersJson()
+                : project.getVerticalLayersJson();
         if (json == null || json.isBlank()) {
             return List.of();
         }
@@ -415,6 +438,10 @@ public class ClipGenerationService {
                 && layer.sourceY() + layer.sourceHeight() <= 100
                 && layer.targetX() + layer.targetWidth() <= 100
                 && layer.targetY() + layer.targetHeight() <= 100;
+    }
+
+    private boolean verticalEnabled(Project project, Clip clip) {
+        return clip.getVerticalEnabled() != null ? clip.getVerticalEnabled() : project.isVerticalEnabled();
     }
 
     private String percent(int value) {

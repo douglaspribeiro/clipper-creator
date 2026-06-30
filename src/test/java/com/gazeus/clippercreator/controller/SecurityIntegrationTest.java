@@ -59,4 +59,29 @@ class SecurityIntegrationTest {
     void loginPageIsPublic() throws Exception {
         mockMvc.perform(get("/login")).andExpect(status().isOk());
     }
+
+    @Test
+    void normalUserCannotOpenSuperAdmin() throws Exception {
+        mockMvc.perform(get("/admin")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("login@example.com")
+                                .roles("USER")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void configuredSuperAdminCanOpenSuperAdmin() throws Exception {
+        try {
+            userService.register("douglas.real@gmail.com", "secret123");
+        } catch (EmailAlreadyUsedException ignored) {
+            // já existe nesta execução de contexto
+        }
+
+        mockMvc.perform(formLogin("/login").user("douglas.real@gmail.com").password("secret123"))
+                .andExpect(authenticated().withRoles("SUPER_ADMIN"));
+        mockMvc.perform(get("/admin")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("douglas.real@gmail.com")
+                                .roles("SUPER_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/index"));
+    }
 }

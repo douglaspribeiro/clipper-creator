@@ -5,6 +5,8 @@ import com.gazeus.clippercreator.settings.SettingsService;
 import com.gazeus.clippercreator.settings.SocialPlatform;
 import com.gazeus.clippercreator.settings.UserSocialAccount;
 import com.gazeus.clippercreator.settings.VerticalLayerForm;
+import com.gazeus.clippercreator.youtube.YouTubePublishingException;
+import com.gazeus.clippercreator.youtube.YouTubePublishingService;
 import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
@@ -35,13 +37,16 @@ public class ProjectController {
     private final ProjectService projectService;
     private final ClipGenerationJobService clipGenerationJobService;
     private final SettingsService settingsService;
+    private final YouTubePublishingService youTubePublishingService;
 
     public ProjectController(ProjectService projectService,
                              ClipGenerationJobService clipGenerationJobService,
-                             SettingsService settingsService) {
+                             SettingsService settingsService,
+                             YouTubePublishingService youTubePublishingService) {
         this.projectService = projectService;
         this.clipGenerationJobService = clipGenerationJobService;
         this.settingsService = settingsService;
+        this.youTubePublishingService = youTubePublishingService;
     }
 
     @InitBinder("clipForm")
@@ -143,6 +148,58 @@ public class ProjectController {
             return "projects/show";
         }
         redirectAttributes.addFlashAttribute(clipForm.getId() == null ? "clipCreated" : "clipUpdated", true);
+        return "redirect:/projects/" + projectId;
+    }
+
+    @PostMapping("/projects/{projectId}/clips/{clipId}/vertical")
+    public String updateClipVertical(@PathVariable Long projectId,
+                                     @PathVariable Long clipId,
+                                     @Valid @ModelAttribute("verticalLayerForm") VerticalLayerForm verticalLayerForm,
+                                     BindingResult bindingResult,
+                                     Authentication authentication,
+                                     Model model,
+                                     RedirectAttributes redirectAttributes) {
+        Project project = projectService.getForUser(projectId, authentication.getName());
+        projectService.updateClipVerticalSettings(projectId, clipId, authentication.getName(), verticalLayerForm, bindingResult);
+        if (bindingResult.hasErrors()) {
+            prepareProject(authentication, model, project, new ClipForm(), defaultProjectForm(project), verticalLayerForm);
+            return "projects/show";
+        }
+
+        redirectAttributes.addFlashAttribute("clipVerticalUpdated", true);
+        return "redirect:/projects/" + projectId;
+    }
+
+    @PostMapping("/projects/{projectId}/clips/{clipId}/vertical/regenerate")
+    public String regenerateClipVertical(@PathVariable Long projectId,
+                                         @PathVariable Long clipId,
+                                         @Valid @ModelAttribute("verticalLayerForm") VerticalLayerForm verticalLayerForm,
+                                         BindingResult bindingResult,
+                                         Authentication authentication,
+                                         Model model,
+                                         RedirectAttributes redirectAttributes) {
+        Project project = projectService.getForUser(projectId, authentication.getName());
+        projectService.updateClipVerticalSettings(projectId, clipId, authentication.getName(), verticalLayerForm, bindingResult);
+        if (bindingResult.hasErrors()) {
+            prepareProject(authentication, model, project, new ClipForm(), defaultProjectForm(project), verticalLayerForm);
+            return "projects/show";
+        }
+
+        GenerationJobSnapshot job = clipGenerationJobService.enqueueVerticalRegeneration(projectId, clipId, authentication.getName());
+        redirectAttributes.addFlashAttribute("generationQueued", true);
+        redirectAttributes.addFlashAttribute("generationMessage", job.message());
+        return "redirect:/projects/" + projectId;
+    }
+
+    @PostMapping("/projects/{projectId}/clips/{clipId}/vertical/regenerate-saved")
+    public String regenerateSavedClipVertical(@PathVariable Long projectId,
+                                              @PathVariable Long clipId,
+                                              Authentication authentication,
+                                              RedirectAttributes redirectAttributes) {
+        projectService.getClipForUser(projectId, clipId, authentication.getName());
+        GenerationJobSnapshot job = clipGenerationJobService.enqueueVerticalRegeneration(projectId, clipId, authentication.getName());
+        redirectAttributes.addFlashAttribute("generationQueued", true);
+        redirectAttributes.addFlashAttribute("generationMessage", job.message());
         return "redirect:/projects/" + projectId;
     }
 
@@ -273,6 +330,17 @@ public class ProjectController {
                            @PathVariable SocialPlatform platform,
                            Authentication authentication,
                            RedirectAttributes redirectAttributes) {
+        if (platform == SocialPlatform.YOUTUBE) {
+            try {
+                String youtubeVideoId = youTubePublishingService.publishClip(projectId, clipId, authentication.getName());
+                redirectAttributes.addFlashAttribute("socialPostSuccess",
+                        "Video enviado para o YouTube como privado. ID: " + youtubeVideoId);
+            } catch (YouTubePublishingException e) {
+                redirectAttributes.addFlashAttribute("socialPostError", e.getMessage());
+            }
+            return "redirect:/projects/" + projectId;
+        }
+
         projectService.getClipForUser(projectId, clipId, authentication.getName());
         redirectAttributes.addFlashAttribute("socialPostPending", platform.getLabel());
         return "redirect:/projects/" + projectId;
@@ -298,7 +366,7 @@ public class ProjectController {
         model.addAttribute("youtubeEmbedUrl", YoutubeUrlParser.embedUrl(projectEditForm.getYoutubeUrl()).orElse(""));
         Map<SocialPlatform, UserSocialAccount> socialAccounts = settingsService.socialAccountsByPlatform(authentication.getName());
         model.addAttribute("instagramConfigured", isConfigured(socialAccounts, SocialPlatform.INSTAGRAM));
-        model.addAttribute("youtubeConfigured", isConfigured(socialAccounts, SocialPlatform.YOUTUBE));
+        model.addAttribute("youtubeConfigured", isYouTubeConfigured(socialAccounts));
         model.addAttribute("tiktokConfigured", isConfigured(socialAccounts, SocialPlatform.TIKTOK));
     }
 
@@ -327,6 +395,11 @@ public class ProjectController {
     private boolean isConfigured(Map<SocialPlatform, UserSocialAccount> socialAccounts, SocialPlatform platform) {
         UserSocialAccount account = socialAccounts.get(platform);
         return account != null && account.isEnabled();
+    }
+
+    private boolean isYouTubeConfigured(Map<SocialPlatform, UserSocialAccount> socialAccounts) {
+        UserSocialAccount account = socialAccounts.get(SocialPlatform.YOUTUBE);
+        return account != null && account.isEnabled() && account.hasRefreshToken();
     }
 
     @ExceptionHandler(ProjectNotFoundException.class)

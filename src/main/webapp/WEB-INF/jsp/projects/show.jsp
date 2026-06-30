@@ -11,6 +11,9 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary px-3">
     <a class="navbar-brand" href="/">Clipper Creator</a>
     <div class="ms-auto d-flex align-items-center gap-3">
+        <c:if test="${superAdmin}">
+            <a class="btn btn-outline-warning btn-sm" href="/admin">Super Admin</a>
+        </c:if>
         <a class="btn btn-outline-light btn-sm" href="/settings">Configuracoes</a>
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">
@@ -63,8 +66,20 @@
     <c:if test="${verticalGlobalUpdated}">
         <div class="alert alert-success">Layout vertical salvo neste projeto e como seu padrao.</div>
     </c:if>
+    <c:if test="${clipVerticalUpdated}">
+        <div class="alert alert-success">Layout vertical salvo apenas para o clip selecionado.</div>
+    </c:if>
+    <c:if test="${clipVerticalRegenerated}">
+        <div class="alert alert-success">Vertical do clip regerado sem refazer o horizontal.</div>
+    </c:if>
     <c:if test="${not empty socialPostPending}">
         <div class="alert alert-info">Publicacao para <c:out value="${socialPostPending}"/> preparada. O envio automatico entra na proxima etapa.</div>
+    </c:if>
+    <c:if test="${not empty socialPostSuccess}">
+        <div class="alert alert-success"><c:out value="${socialPostSuccess}"/></div>
+    </c:if>
+    <c:if test="${not empty socialPostError}">
+        <div class="alert alert-danger"><c:out value="${socialPostError}"/></div>
     </c:if>
     <section class="border rounded p-3 mb-4">
         <h2 class="h5 mb-3">Dados do projeto</h2>
@@ -221,6 +236,12 @@
             <form:errors path="*" cssClass="text-danger small"/>
             <div>
                 <button class="btn btn-outline-info btn-sm" type="submit">Salvar layout vertical</button>
+                <button class="btn btn-outline-warning btn-sm" type="button" id="saveClipLayoutButton" disabled>
+                    Salvar neste clip
+                </button>
+                <button class="btn btn-warning btn-sm" type="button" id="regenerateClipVerticalButton" disabled>
+                    Salvar e regerar vertical deste clip
+                </button>
             </div>
         </form:form>
     </section>
@@ -354,7 +375,10 @@
                                 data-editing-tips="<c:out value='${clip.editingTips}'/>"
                                 data-start-seconds="${clip.startSeconds}"
                                 data-end-seconds="${clip.endSeconds}"
-                                data-preview-url="${clipPreviewUrl}">
+                                data-preview-url="${clipPreviewUrl}"
+                                data-clip-ready="${clip.status == 'READY'}"
+                                data-vertical-enabled="<c:out value='${clip.verticalEnabled}'/>"
+                                data-vertical-layers-json="<c:out value='${clip.verticalLayersJson}'/>">
                                 <td><c:out value="${clip.title}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.description}"/></td>
                                 <td class="small text-secondary"><c:out value="${clip.editingTips}"/></td>
@@ -382,6 +406,12 @@
                                                         <a class="btn btn-outline-info btn-sm"
                                                            href="/projects/${project.id}/clips/${clip.id}/vertical/download">Baixar vertical</a>
                                                     </c:if>
+                                                    <form action="/projects/${project.id}/clips/${clip.id}/vertical/regenerate-saved"
+                                                          method="post"
+                                                          class="m-0">
+                                                        <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                                        <button class="btn btn-warning btn-sm" type="submit">Regerar vertical</button>
+                                                    </form>
                                                     <c:if test="${instagramConfigured}">
                                                         <form action="/projects/${project.id}/clips/${clip.id}/post/INSTAGRAM" method="post" class="m-0">
                                                             <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
@@ -463,6 +493,8 @@
     const targetFrame = document.getElementById('targetFrame');
     const layerList = document.getElementById('layerList');
     const addLayerButton = document.getElementById('addLayerButton');
+    const saveClipLayoutButton = document.getElementById('saveClipLayoutButton');
+    const regenerateClipVerticalButton = document.getElementById('regenerateClipVerticalButton');
     const activeSourceLayerName = document.getElementById('activeSourceLayerName');
     const activeTargetLayerName = document.getElementById('activeTargetLayerName');
     const layerInputs = {
@@ -486,13 +518,20 @@
         cameraHeight: document.getElementById('cameraHeight')
     };
     const defaultPreviewUrl = '/projects/${project.id}/source/watch';
+    const projectVerticalAction = layersJson.form.getAttribute('action');
+    const projectLayersJson = layersJson.value || '';
+    const projectVerticalEnabled = verticalEnabled.checked;
+    const generationReloadKey = 'clipper-generation-reloaded-${project.id}';
     let activeLayerIndex = 0;
     let verticalLayers = loadInitialLayers();
     let sourceDragStart = null;
     let currentPreviewUrl = defaultPreviewUrl;
+    let currentPreviewClipStart = 0;
+    let selectedClipReady = false;
 
     function onYouTubeIframeAPIReady() {
         player = new YT.Player('youtube-player');
+        startYoutubePreviewSync();
     }
 
     document.querySelectorAll('[data-fill-current-time]').forEach((button) => {
@@ -580,6 +619,13 @@
             }
         }
         return defaultLayers().map(normalizeLayer);
+    }
+
+    function loadLayersFromJson(json) {
+        layersJson.value = json || '';
+        activeLayerIndex = 0;
+        verticalLayers = loadInitialLayers();
+        renderLayerEditor();
     }
 
     function fitRect(layer, prefix) {
@@ -674,7 +720,7 @@
         ['loadedmetadata', 'loadeddata', 'seeked', 'canplay'].forEach((eventName) => {
             video.addEventListener(eventName, refreshTargetCanvases);
         });
-        nudgePreviewFrame(video);
+        syncPreviewToYoutubeTime();
     }
 
     function refreshTargetCanvases() {
@@ -726,7 +772,8 @@
     function nudgePreviewFrame(video) {
         const seek = () => {
             try {
-                video.currentTime = Math.min(0.25, Math.max(0, video.duration || 0));
+                const targetTime = previewTimeFromYoutube();
+                video.currentTime = Math.min(targetTime, Math.max(0, video.duration || targetTime));
             } catch (error) {
                 // Some browsers reject seeking before enough data is buffered.
             }
@@ -736,6 +783,42 @@
         } else {
             video.addEventListener('loadedmetadata', seek, {once: true});
         }
+    }
+
+    function previewTimeFromYoutube() {
+        if (!player || typeof player.getCurrentTime !== 'function') {
+            return 0.25;
+        }
+        const youtubeTime = Number(player.getCurrentTime() || 0);
+        return Math.max(0, youtubeTime - currentPreviewClipStart);
+    }
+
+    function syncPreviewToYoutubeTime() {
+        const video = sourcePreviewVideo();
+        if (!video || !player || typeof player.getCurrentTime !== 'function') {
+            return;
+        }
+        const targetTime = previewTimeFromYoutube();
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : targetTime;
+        const clampedTime = Math.min(targetTime, duration);
+        if (Math.abs((video.currentTime || 0) - clampedTime) < 0.25) {
+            refreshTargetCanvases();
+            return;
+        }
+        try {
+            video.currentTime = clampedTime;
+        } catch (error) {
+            // Some browsers reject seeking before metadata is ready.
+        }
+    }
+
+    function startYoutubePreviewSync() {
+        setInterval(() => {
+            if (!player || typeof player.getCurrentTime !== 'function') {
+                return;
+            }
+            syncPreviewToYoutubeTime();
+        }, 500);
     }
 
     function renderLayerList() {
@@ -855,12 +938,13 @@
         });
     });
 
-    function setVerticalPreviewVideo(url) {
+    function setVerticalPreviewVideo(url, clipStart) {
         const previewUrl = url || defaultPreviewUrl;
         currentPreviewUrl = previewUrl;
+        currentPreviewClipStart = Number(clipStart || 0);
         sourceFrame.querySelectorAll('video').forEach((video) => {
             if (video.getAttribute('src') === previewUrl) {
-                nudgePreviewFrame(video);
+                syncPreviewToYoutubeTime();
                 refreshTargetCanvases();
                 return;
             }
@@ -965,6 +1049,10 @@
     layersJson.form.addEventListener('submit', serializeLayers);
     verticalEnabled.addEventListener('change', () => {
         serializeLayers();
+        if (clipId.value) {
+            return;
+        }
+        layersJson.form.setAttribute('action', projectVerticalAction);
         if (typeof layersJson.form.requestSubmit === 'function') {
             layersJson.form.requestSubmit();
         } else {
@@ -972,6 +1060,36 @@
         }
     });
     renderLayerEditor();
+
+    function updateClipVerticalButtons() {
+        const hasSelectedClip = Boolean(clipId.value);
+        saveClipLayoutButton.disabled = !hasSelectedClip;
+        regenerateClipVerticalButton.disabled = !hasSelectedClip || !selectedClipReady;
+    }
+
+    function submitVerticalForm(action) {
+        serializeLayers();
+        layersJson.form.setAttribute('action', action);
+        if (typeof layersJson.form.requestSubmit === 'function') {
+            layersJson.form.requestSubmit();
+        } else {
+            layersJson.form.submit();
+        }
+    }
+
+    saveClipLayoutButton.addEventListener('click', () => {
+        if (!clipId.value) {
+            return;
+        }
+        submitVerticalForm('/projects/${project.id}/clips/' + clipId.value + '/vertical');
+    });
+
+    regenerateClipVerticalButton.addEventListener('click', () => {
+        if (!clipId.value || !selectedClipReady) {
+            return;
+        }
+        submitVerticalForm('/projects/${project.id}/clips/' + clipId.value + '/vertical/regenerate');
+    });
 
     function resetClipForm() {
         clipId.value = '';
@@ -983,7 +1101,11 @@
         clipFormTitle.textContent = 'Novo trecho';
         clipSubmitButton.textContent = 'Adicionar trecho';
         cancelClipEdit.classList.add('d-none');
-        setVerticalPreviewVideo(defaultPreviewUrl);
+        setVerticalPreviewVideo(defaultPreviewUrl, 0);
+        selectedClipReady = false;
+        verticalEnabled.checked = projectVerticalEnabled;
+        loadLayersFromJson(projectLayersJson);
+        updateClipVerticalButtons();
     }
 
     function seekYoutubeTo(seconds) {
@@ -1003,7 +1125,17 @@
         clipFormTitle.textContent = 'Editar trecho';
         clipSubmitButton.textContent = 'Salvar trecho';
         cancelClipEdit.classList.remove('d-none');
-        setVerticalPreviewVideo(row.dataset.previewUrl);
+        selectedClipReady = row.dataset.clipReady === 'true';
+        if (row.dataset.verticalEnabled === 'true') {
+            verticalEnabled.checked = true;
+        } else if (row.dataset.verticalEnabled === 'false') {
+            verticalEnabled.checked = false;
+        } else {
+            verticalEnabled.checked = projectVerticalEnabled;
+        }
+        loadLayersFromJson(row.dataset.verticalLayersJson || projectLayersJson);
+        updateClipVerticalButtons();
+        setVerticalPreviewVideo(row.dataset.previewUrl, Number(row.dataset.startSeconds || 0));
         seekYoutubeTo(Number(row.dataset.startSeconds || 0));
         clipTitle.focus();
     }
@@ -1057,12 +1189,16 @@
         }
         generationProgress.classList.remove('d-none');
         generationStatusLabel.textContent = generationStatusText(data.job.status);
-        generationMessage.textContent = data.job.message || '';
+        generationMessage.textContent = data.job.status === 'QUEUED' && data.job.queuePosition
+            ? (data.job.message || 'Na fila') + ' | Posicao na fila: ' + data.job.queuePosition
+            : (data.job.message || '');
         generationBadge.textContent = data.job.status;
 
         const total = data.totalClips || 0;
         const ready = data.readyClips || 0;
-        const percent = total === 0 ? 0 : Math.round((ready / total) * 100);
+        const percent = data.job.status === 'COMPLETED'
+            ? 100
+            : (total === 0 ? 0 : Math.round((ready / total) * 100));
         generationProgressBar.style.width = percent + '%';
         generationProgressBar.textContent = percent + '%';
         generationCurrentClip.textContent = total === 0
@@ -1084,6 +1220,14 @@
             generationError.classList.remove('d-none');
         } else {
             generationError.classList.add('d-none');
+        }
+
+        if (data.job.status === 'COMPLETED' && percent >= 100) {
+            const jobVersion = data.job.updatedAt || data.job.createdAt || 'completed';
+            if (sessionStorage.getItem(generationReloadKey) !== jobVersion) {
+                sessionStorage.setItem(generationReloadKey, jobVersion);
+                setTimeout(() => window.location.reload(), 700);
+            }
         }
 
         return data.job.status === 'QUEUED' || data.job.status === 'RUNNING';

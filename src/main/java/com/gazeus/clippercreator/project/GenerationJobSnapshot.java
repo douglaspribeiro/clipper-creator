@@ -8,6 +8,7 @@ public record GenerationJobSnapshot(
         String message,
         Long currentClipId,
         String error,
+        Integer queuePosition,
         Instant createdAt,
         Instant updatedAt
 ) {

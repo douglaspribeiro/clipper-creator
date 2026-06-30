@@ -1,100 +1,186 @@
 package com.gazeus.clippercreator.project;
 
 import com.gazeus.clippercreator.media.MediaProcessingException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
-import java.util.Map;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class ClipGenerationJobService {
 
+    private static final List<GenerationJobStatus> ACTIVE_STATUSES = List.of(
+            GenerationJobStatus.QUEUED,
+            GenerationJobStatus.RUNNING
+    );
+    private static final Logger log = LoggerFactory.getLogger(ClipGenerationJobService.class);
+
     private final ProjectService projectService;
+    private final GenerationJobRepository jobRepository;
     private final ThreadPoolTaskExecutor executor;
-    private final Map<Long, MutableGenerationJob> jobs = new ConcurrentHashMap<>();
+    private final Set<Long> submittedJobIds = ConcurrentHashMap.newKeySet();
 
     public ClipGenerationJobService(ProjectService projectService,
+                                    GenerationJobRepository jobRepository,
                                     @Qualifier("clipGenerationExecutor") ThreadPoolTaskExecutor executor) {
         this.projectService = projectService;
+        this.jobRepository = jobRepository;
         this.executor = executor;
     }
 
-    public GenerationJobSnapshot enqueue(Long projectId, String email) {
-        MutableGenerationJob existing = jobs.get(projectId);
-        if (existing != null && (existing.status == GenerationJobStatus.QUEUED || existing.status == GenerationJobStatus.RUNNING)) {
-            return existing.snapshot();
-        }
+    @EventListener(ApplicationReadyEvent.class)
+    public void resumeInterruptedJobs() {
+        jobRepository.findByStatusInOrderByCreatedAtAscIdAsc(List.of(GenerationJobStatus.RUNNING))
+                .forEach(job -> {
+                    job.markQueued("Retomando processamento interrompido");
+                    jobRepository.save(job);
+                });
+        submitQueuedJobs();
+    }
 
-        MutableGenerationJob job = new MutableGenerationJob(projectId);
-        jobs.put(projectId, job);
-        executor.execute(() -> run(projectId, email, job));
-        return job.snapshot();
+    public GenerationJobSnapshot enqueue(Long projectId, String email) {
+        return enqueueJob(projectId, null, email, GenerationJobType.FULL_PROJECT, "Na fila para geracao");
+    }
+
+    public GenerationJobSnapshot enqueueVerticalRegeneration(Long projectId, Long clipId, String email) {
+        return enqueueJob(projectId, clipId, email, GenerationJobType.VERTICAL_CLIP,
+                "Na fila para regerar vertical do clip " + clipId);
     }
 
     public GenerationJobSnapshot snapshot(Long projectId) {
-        MutableGenerationJob job = jobs.get(projectId);
-        return job == null ? null : job.snapshot();
+        return jobRepository.findFirstByProjectIdAndStatusInOrderByCreatedAtAscIdAsc(projectId, ACTIVE_STATUSES)
+                .or(() -> jobRepository.findFirstByProjectIdOrderByCreatedAtDescIdDesc(projectId))
+                .map(this::snapshot)
+                .orElse(null);
     }
 
-    private void run(Long projectId, String email, MutableGenerationJob job) {
-        job.running("Iniciando geracao", null);
+    private GenerationJobSnapshot enqueueJob(Long projectId, Long clipId, String email,
+                                             GenerationJobType type, String message) {
+        GenerationJob existing = jobRepository
+                .findFirstByProjectIdAndStatusInOrderByCreatedAtAscIdAsc(projectId, ACTIVE_STATUSES)
+                .orElse(null);
+        if (existing != null) {
+            submitQueuedJobs();
+            return snapshot(existing);
+        }
+
+        GenerationJob job = jobRepository.save(new GenerationJob(projectId, clipId, email, type, message));
+        submitQueuedJobs();
+        return snapshot(job);
+    }
+
+    private void submitQueuedJobs() {
+        jobRepository.findByStatusOrderByCreatedAtAscIdAsc(GenerationJobStatus.QUEUED)
+                .forEach(this::submitJob);
+    }
+
+    private void submitJob(GenerationJob job) {
+        Long jobId = job.getId();
+        if (!submittedJobIds.add(jobId)) {
+            return;
+        }
         try {
-            projectService.generateClips(projectId, email, (message, clipId) -> job.running(message, clipId));
-            job.completed("Geracao finalizada");
-        } catch (MediaProcessingException e) {
-            job.failed(e.getMessage());
+            executor.execute(() -> run(jobId));
         } catch (RuntimeException e) {
-            job.failed("Falha inesperada ao gerar clips.");
+            submittedJobIds.remove(jobId);
+            log.warn("[generation-job:{}] executor queue is full. job will remain queued", jobId);
         }
     }
 
-    private static final class MutableGenerationJob {
-
-        private final Long projectId;
-        private final Instant createdAt;
-        private GenerationJobStatus status;
-        private String message;
-        private Long currentClipId;
-        private String error;
-        private Instant updatedAt;
-
-        private MutableGenerationJob(Long projectId) {
-            Instant now = Instant.now();
-            this.projectId = projectId;
-            this.createdAt = now;
-            this.updatedAt = now;
-            this.status = GenerationJobStatus.QUEUED;
-            this.message = "Na fila para geracao";
+    private void run(Long jobId) {
+        try {
+            GenerationJob job = jobRepository.findById(jobId).orElse(null);
+            if (job == null || job.getStatus() != GenerationJobStatus.QUEUED) {
+                return;
+            }
+            if (job.getType() == GenerationJobType.VERTICAL_CLIP) {
+                runVerticalRegeneration(job);
+            } else {
+                runFullProject(job);
+            }
+        } finally {
+            submittedJobIds.remove(jobId);
+            submitQueuedJobs();
         }
+    }
 
-        private synchronized void running(String message, Long currentClipId) {
-            this.status = GenerationJobStatus.RUNNING;
-            this.message = message;
-            this.currentClipId = currentClipId;
-            this.updatedAt = Instant.now();
+    private void runFullProject(GenerationJob job) {
+        markRunning(job, "Iniciando geracao", null);
+        try {
+            projectService.generateClips(job.getProjectId(), job.getUserEmail(), (message, clipId) -> {
+                GenerationJob current = jobRepository.findById(job.getId()).orElseThrow();
+                current.markRunning(message, clipId);
+                jobRepository.save(current);
+            });
+            markCompleted(job.getId(), "Geracao finalizada");
+        } catch (MediaProcessingException e) {
+            markFailed(job.getId(), e.getMessage());
+        } catch (RuntimeException e) {
+            log.error("[generation-job:{}] full project generation failed", job.getId(), e);
+            markFailed(job.getId(), "Falha inesperada ao gerar clips.");
         }
+    }
 
-        private synchronized void completed(String message) {
-            this.status = GenerationJobStatus.COMPLETED;
-            this.message = message;
-            this.currentClipId = null;
-            this.error = null;
-            this.updatedAt = Instant.now();
+    private void runVerticalRegeneration(GenerationJob job) {
+        markRunning(job, "Regerando vertical do clip " + job.getClipId(), job.getClipId());
+        try {
+            projectService.regenerateClipVertical(job.getProjectId(), job.getClipId(), job.getUserEmail());
+            markCompleted(job.getId(), "Vertical do clip " + job.getClipId() + " finalizado");
+        } catch (MediaProcessingException e) {
+            markFailed(job.getId(), e.getMessage());
+        } catch (RuntimeException e) {
+            log.error("[generation-job:{}] vertical regeneration failed", job.getId(), e);
+            markFailed(job.getId(), "Falha inesperada ao regerar vertical.");
         }
+    }
 
-        private synchronized void failed(String error) {
-            this.status = GenerationJobStatus.FAILED;
-            this.message = "Geracao falhou";
-            this.currentClipId = null;
-            this.error = error;
-            this.updatedAt = Instant.now();
-        }
+    private void markRunning(GenerationJob job, String message, Long currentClipId) {
+        GenerationJob current = jobRepository.findById(job.getId()).orElseThrow();
+        current.markRunning(message, currentClipId);
+        jobRepository.save(current);
+    }
 
-        private synchronized GenerationJobSnapshot snapshot() {
-            return new GenerationJobSnapshot(projectId, status, message, currentClipId, error, createdAt, updatedAt);
+    private void markCompleted(Long jobId, String message) {
+        GenerationJob current = jobRepository.findById(jobId).orElseThrow();
+        current.markCompleted(message);
+        jobRepository.save(current);
+    }
+
+    private void markFailed(Long jobId, String error) {
+        GenerationJob current = jobRepository.findById(jobId).orElseThrow();
+        current.markFailed(error);
+        jobRepository.save(current);
+    }
+
+    private GenerationJobSnapshot snapshot(GenerationJob job) {
+        return new GenerationJobSnapshot(
+                job.getProjectId(),
+                job.getStatus(),
+                job.getMessage(),
+                job.getCurrentClipId(),
+                job.getError(),
+                queuePosition(job),
+                job.getCreatedAt(),
+                job.getUpdatedAt()
+        );
+    }
+
+    private Integer queuePosition(GenerationJob job) {
+        if (job.getStatus() != GenerationJobStatus.QUEUED) {
+            return null;
         }
+        List<Long> queuedIds = jobRepository.findByStatusOrderByCreatedAtAscIdAsc(GenerationJobStatus.QUEUED)
+                .stream()
+                .map(GenerationJob::getId)
+                .toList();
+        int index = queuedIds.indexOf(job.getId());
+        return index < 0 ? null : index + 1;
     }
 }

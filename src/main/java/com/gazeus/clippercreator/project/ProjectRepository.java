@@ -10,5 +10,7 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 
     List<Project> findByUserOrderByCreatedAtDesc(User user);
 
+    List<Project> findBySourceFileDeleteEligibleTrue();
+
     Optional<Project> findByIdAndUser(Long id, User user);
 }

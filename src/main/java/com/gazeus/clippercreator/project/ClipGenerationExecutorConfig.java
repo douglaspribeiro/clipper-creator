@@ -8,11 +8,11 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class ClipGenerationExecutorConfig {
 
     @Bean
-    public ThreadPoolTaskExecutor clipGenerationExecutor() {
+    public ThreadPoolTaskExecutor clipGenerationExecutor(ClipGenerationProperties properties) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(50);
+        executor.setCorePoolSize(properties.getMaxSimultaneousProcesses());
+        executor.setMaxPoolSize(properties.getMaxSimultaneousProcesses());
+        executor.setQueueCapacity(properties.getQueueCapacity());
         executor.setThreadNamePrefix("clip-generation-");
         executor.initialize();
         return executor;

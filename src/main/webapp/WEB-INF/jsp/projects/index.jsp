@@ -11,6 +11,9 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary px-3">
     <a class="navbar-brand" href="/">Clipper Creator</a>
     <div class="ms-auto d-flex align-items-center gap-3">
+        <c:if test="${superAdmin}">
+            <a class="btn btn-outline-warning btn-sm" href="/admin">Super Admin</a>
+        </c:if>
         <a class="btn btn-outline-light btn-sm" href="/settings">Configuracoes</a>
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">

@@ -41,6 +41,12 @@ public class Clip {
     @Column(name = "vertical_output_path", length = 1024)
     private String verticalOutputPath;
 
+    @Column(name = "vertical_enabled")
+    private Boolean verticalEnabled;
+
+    @Column(name = "vertical_layers_json", columnDefinition = "TEXT")
+    private String verticalLayersJson;
+
     @Column(name = "generated_file_keep", nullable = false)
     private boolean generatedFileKeep = true;
 
@@ -116,6 +122,14 @@ public class Clip {
         return verticalOutputPath;
     }
 
+    public Boolean getVerticalEnabled() {
+        return verticalEnabled;
+    }
+
+    public String getVerticalLayersJson() {
+        return verticalLayersJson;
+    }
+
     public boolean isGeneratedFileKeep() {
         return generatedFileKeep;
     }
@@ -140,6 +154,19 @@ public class Clip {
 
     public void markVerticalReady(String verticalOutputPath) {
         this.verticalOutputPath = verticalOutputPath;
+    }
+
+    public void updateVerticalLayout(Boolean verticalEnabled, String verticalLayersJson) {
+        this.verticalEnabled = verticalEnabled;
+        this.verticalLayersJson = verticalLayersJson;
+        this.verticalOutputPath = null;
+        if (this.outputPath != null) {
+            this.status = ClipStatus.READY;
+        }
+    }
+
+    public boolean hasVerticalLayoutOverride() {
+        return verticalEnabled != null || verticalLayersJson != null;
     }
 
     public void markFailed() {

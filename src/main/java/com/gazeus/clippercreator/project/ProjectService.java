@@ -131,6 +131,21 @@ public class ProjectService {
     }
 
     @Transactional
+    public void updateClipVerticalSettings(Long projectId, Long clipId, String email,
+                                           VerticalLayerForm form, BindingResult bindingResult) {
+        Clip clip = updateClipVerticalLayout(projectId, clipId, email, form, bindingResult);
+        if (clip != null) {
+            clipRepository.save(clip);
+        }
+    }
+
+    @Transactional
+    public void regenerateClipVertical(Long projectId, Long clipId, String email) {
+        Clip clip = getClipForUser(projectId, clipId, email);
+        clipGenerationService.regenerateVertical(clip.getProject(), clip);
+    }
+
+    @Transactional
     public void generateClips(Long projectId, String email) {
         generateClips(projectId, email, GenerationProgressSink.noop());
     }
@@ -240,6 +255,19 @@ public class ProjectService {
             return null;
         }
         return value.trim();
+    }
+
+    private Clip updateClipVerticalLayout(Long projectId, Long clipId, String email,
+                                          VerticalLayerForm form, BindingResult bindingResult) {
+        validateLayer("main", form.getMainX(), form.getMainY(), form.getMainWidth(), form.getMainHeight(), bindingResult);
+        validateLayer("camera", form.getCameraX(), form.getCameraY(), form.getCameraWidth(), form.getCameraHeight(), bindingResult);
+        if (bindingResult.hasErrors()) {
+            return null;
+        }
+
+        Clip clip = getClipForUser(projectId, clipId, email);
+        clip.updateVerticalLayout(form.isVerticalEnabled(), cleanOptional(form.getLayersJson()));
+        return clip;
     }
 
     private void validateLayer(String layer, Integer x, Integer y, Integer width, Integer height,

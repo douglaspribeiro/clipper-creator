@@ -28,6 +28,21 @@ public class UserSocialAccount {
     @Column(name = "display_name", length = 120)
     private String displayName;
 
+    @Column(name = "oauth_client_id", length = 512)
+    private String oauthClientId;
+
+    @Column(name = "oauth_client_secret", length = 512)
+    private String oauthClientSecret;
+
+    @Column(name = "access_token", columnDefinition = "TEXT")
+    private String accessToken;
+
+    @Column(name = "refresh_token", columnDefinition = "TEXT")
+    private String refreshToken;
+
+    @Column(name = "token_expires_at")
+    private Instant tokenExpiresAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -66,8 +81,54 @@ public class UserSocialAccount {
         return displayName;
     }
 
+    public String getAccessToken() {
+        return accessToken;
+    }
+
+    public String getRefreshToken() {
+        return refreshToken;
+    }
+
+    public Instant getTokenExpiresAt() {
+        return tokenExpiresAt;
+    }
+
+    public String getOAuthClientId() {
+        return oauthClientId;
+    }
+
+    public String getOAuthClientSecret() {
+        return oauthClientSecret;
+    }
+
+    public boolean hasOAuthCredentials() {
+        return oauthClientId != null && !oauthClientId.isBlank()
+                && oauthClientSecret != null && !oauthClientSecret.isBlank();
+    }
+
+    public boolean hasRefreshToken() {
+        return refreshToken != null && !refreshToken.isBlank();
+    }
+
     public void update(boolean enabled, String displayName) {
         this.enabled = enabled;
         this.displayName = displayName == null || displayName.isBlank() ? null : displayName.trim();
+    }
+
+    public void update(boolean enabled, String displayName, String oauthClientId, String oauthClientSecret) {
+        update(enabled, displayName);
+        this.oauthClientId = oauthClientId == null || oauthClientId.isBlank() ? null : oauthClientId.trim();
+        if (oauthClientSecret != null && !oauthClientSecret.isBlank()) {
+            this.oauthClientSecret = oauthClientSecret.trim();
+        }
+    }
+
+    public void updateOAuthTokens(String accessToken, String refreshToken, Instant tokenExpiresAt) {
+        this.enabled = true;
+        this.accessToken = accessToken;
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            this.refreshToken = refreshToken;
+        }
+        this.tokenExpiresAt = tokenExpiresAt;
     }
 }

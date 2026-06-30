@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -123,6 +124,65 @@ class ClipGenerationServiceTest {
         assertThat(filter).contains("crop=iw*0.5000:ih*0.4000:iw*0.1000:ih*0.2000");
         assertThat(filter).contains("overlay=0:0");
         assertThat(filter).contains("overlay=648:1382");
+    }
+
+    @Test
+    void clipVerticalOverrideCanEnableVerticalWhenProjectIsDisabled() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        Clip clip = clip(project);
+        clip.updateVerticalLayout(true, """
+                [
+                  {"name":"Clip","sourceX":25,"sourceY":10,"sourceWidth":50,"sourceHeight":50,"targetX":0,"targetY":0,"targetWidth":100,"targetHeight":100,"zIndex":0}
+                ]
+                """);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false).generate(project);
+
+        List<String> ffmpegCommand = capturedCommands(processRunner, 3).get(2);
+        String filter = ffmpegCommand.get(ffmpegCommand.indexOf("-filter_complex") + 1);
+        assertThat(filter).contains("crop=iw*0.5000:ih*0.5000:iw*0.2500:ih*0.1000");
+        assertThat(clip.getVerticalOutputPath()).endsWith("clip-null-vertical.mp4");
+    }
+
+    @Test
+    void clipVerticalOverrideCanDisableVerticalWhenProjectIsEnabled() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        project.updateVerticalSettings(true, new LayerSettings(0, 0, 100, 100, 64, 68, 32, 18));
+        Clip clip = clip(project);
+        clip.updateVerticalLayout(false, null);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false).generate(project);
+
+        assertThat(capturedCommands(processRunner)).hasSize(2);
+        assertThat(clip.getVerticalOutputPath()).isNull();
+    }
+
+    @Test
+    void regeneratesOnlyVerticalFromExistingHorizontalClip() throws Exception {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        project.updateVerticalSettings(true, new LayerSettings(0, 0, 100, 100, 64, 68, 32, 18));
+        Clip clip = clip(project);
+        Path horizontal = storageRoot.resolve("existing-horizontal.mp4");
+        Files.writeString(horizontal, "video");
+        clip.markReady(horizontal.toString());
+
+        service(projectRepository, clipRepository, processRunner, false).regenerateVertical(project, clip);
+
+        List<List<String>> commands = capturedCommands(processRunner, 1);
+        assertThat(commands.getFirst()).contains("-filter_complex");
+        assertThat(commands.getFirst()).contains(horizontal.toAbsolutePath().toString());
+        assertThat(clip.getVerticalOutputPath()).endsWith("clip-null-vertical.mp4");
     }
 
     private ClipGenerationService service(ProjectRepository projectRepository,

@@ -11,6 +11,9 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary px-3">
     <a class="navbar-brand" href="/">Clipper Creator</a>
     <div class="ms-auto d-flex align-items-center gap-3">
+        <c:if test="${superAdmin}">
+            <a class="btn btn-outline-warning btn-sm" href="/admin">Super Admin</a>
+        </c:if>
         <a class="btn btn-outline-light btn-sm" href="/">Projetos</a>
         <span class="text-secondary"><c:out value="${email}"/></span>
         <form action="/logout" method="post" class="m-0">
@@ -23,6 +26,12 @@
     <h1 class="h3 mb-3">Configuracoes</h1>
     <c:if test="${settingsUpdated}">
         <div class="alert alert-success">Configuracoes salvas.</div>
+    </c:if>
+    <c:if test="${youtubeConnected}">
+        <div class="alert alert-success">YouTube conectado para uploads.</div>
+    </c:if>
+    <c:if test="${not empty youtubeOAuthError}">
+        <div class="alert alert-danger"><c:out value="${youtubeOAuthError}"/></div>
     </c:if>
     <form:form action="/settings" method="post" modelAttribute="settingsForm" cssClass="d-grid gap-4">
         <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
@@ -60,6 +69,28 @@
                         <label class="form-label" for="youtubeDisplayName">Canal</label>
                         <form:input path="youtubeDisplayName" cssClass="form-control" id="youtubeDisplayName" maxlength="120"/>
                         <form:errors path="youtubeDisplayName" cssClass="text-danger small"/>
+                        <label class="form-label mt-3" for="youtubeClientId">Client ID</label>
+                        <form:input path="youtubeClientId" cssClass="form-control" id="youtubeClientId" maxlength="512"/>
+                        <form:errors path="youtubeClientId" cssClass="text-danger small"/>
+                        <label class="form-label mt-3" for="youtubeClientSecret">Client Secret</label>
+                        <form:password path="youtubeClientSecret"
+                                       cssClass="form-control"
+                                       id="youtubeClientSecret"
+                                       maxlength="512"
+                                       placeholder="Deixe vazio para manter o atual"/>
+                        <form:errors path="youtubeClientSecret" cssClass="text-danger small"/>
+                        <div class="mt-3">
+                            <c:choose>
+                                <c:when test="${youtubeOAuthConfigured}">
+                                    <a class="btn btn-outline-info btn-sm" href="/settings/youtube/connect">
+                                        ${youtubeConnected ? 'Reconectar YouTube' : 'Conectar YouTube'}
+                                    </a>
+                                </c:when>
+                                <c:otherwise>
+                                    <div class="small text-warning">Salve Client ID e Client Secret para conectar.</div>
+                                </c:otherwise>
+                            </c:choose>
+                        </div>
                     </div>
                 </div>
                 <div class="col-lg-4">

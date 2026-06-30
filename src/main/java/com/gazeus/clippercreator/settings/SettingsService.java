@@ -53,6 +53,7 @@ public class SettingsService {
         if (youtube != null) {
             form.setYoutubeEnabled(youtube.isEnabled());
             form.setYoutubeDisplayName(youtube.getDisplayName());
+            form.setYoutubeClientId(youtube.getOAuthClientId());
         }
         UserSocialAccount tiktok = accounts.get(SocialPlatform.TIKTOK);
         if (tiktok != null) {
@@ -67,13 +68,29 @@ public class SettingsService {
         User user = loadUser(email);
         videoSettingsFor(user).updateDownloadQuality(form.getDownloadQuality());
         updateSocial(user, SocialPlatform.INSTAGRAM, form.isInstagramEnabled(), form.getInstagramDisplayName());
-        updateSocial(user, SocialPlatform.YOUTUBE, form.isYoutubeEnabled(), form.getYoutubeDisplayName());
+        updateYouTubeSocial(user, form);
         updateSocial(user, SocialPlatform.TIKTOK, form.isTiktokEnabled(), form.getTiktokDisplayName());
     }
 
     @Transactional(readOnly = true)
     public Map<SocialPlatform, UserSocialAccount> socialAccountsByPlatform(String email) {
         return socialAccountsByPlatform(loadUser(email));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean youtubeConnected(String email) {
+        User user = loadUser(email);
+        return socialAccountRepository.findByUserAndPlatform(user, SocialPlatform.YOUTUBE)
+                .map(account -> account.isEnabled() && account.hasRefreshToken())
+                .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean youtubeOAuthConfigured(String email) {
+        User user = loadUser(email);
+        return socialAccountRepository.findByUserAndPlatform(user, SocialPlatform.YOUTUBE)
+                .map(UserSocialAccount::hasOAuthCredentials)
+                .orElse(false);
     }
 
     private Map<SocialPlatform, UserSocialAccount> socialAccountsByPlatform(User user) {
@@ -87,6 +104,14 @@ public class SettingsService {
         UserSocialAccount account = socialAccountRepository.findByUserAndPlatform(user, platform)
                 .orElseGet(() -> new UserSocialAccount(user, platform));
         account.update(enabled, displayName);
+        socialAccountRepository.save(account);
+    }
+
+    private void updateYouTubeSocial(User user, SettingsForm form) {
+        UserSocialAccount account = socialAccountRepository.findByUserAndPlatform(user, SocialPlatform.YOUTUBE)
+                .orElseGet(() -> new UserSocialAccount(user, SocialPlatform.YOUTUBE));
+        account.update(form.isYoutubeEnabled(), form.getYoutubeDisplayName(),
+                form.getYoutubeClientId(), form.getYoutubeClientSecret());
         socialAccountRepository.save(account);
     }
 

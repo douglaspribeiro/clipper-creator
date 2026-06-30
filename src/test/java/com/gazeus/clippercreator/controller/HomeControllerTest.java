@@ -3,9 +3,12 @@ package com.gazeus.clippercreator.controller;
 import com.gazeus.clippercreator.model.User;
 import com.gazeus.clippercreator.project.Clip;
 import com.gazeus.clippercreator.project.ClipRepository;
+import com.gazeus.clippercreator.project.GenerationJobRepository;
 import com.gazeus.clippercreator.project.Project;
 import com.gazeus.clippercreator.project.ProjectRepository;
 import com.gazeus.clippercreator.repository.UserRepository;
+import com.gazeus.clippercreator.settings.UserSocialAccountRepository;
+import com.gazeus.clippercreator.settings.UserVideoSettingsRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,10 +44,22 @@ class HomeControllerTest {
     @Autowired
     ClipRepository clipRepository;
 
+    @Autowired
+    GenerationJobRepository generationJobRepository;
+
+    @Autowired
+    UserVideoSettingsRepository userVideoSettingsRepository;
+
+    @Autowired
+    UserSocialAccountRepository userSocialAccountRepository;
+
     @BeforeEach
     void setUp() {
+        generationJobRepository.deleteAll();
         clipRepository.deleteAll();
         projectRepository.deleteAll();
+        userSocialAccountRepository.deleteAll();
+        userVideoSettingsRepository.deleteAll();
         userRepository.deleteAll();
         userRepository.save(new User("creator@example.com", "hash"));
     }

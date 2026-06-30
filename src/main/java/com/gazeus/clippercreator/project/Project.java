@@ -226,6 +226,12 @@ public class Project {
         this.sourceFileDeleteEligible = true;
     }
 
+    public void markSourceDeleted() {
+        this.sourceFileStatus = SourceFileStatus.DELETED;
+        this.sourceFileDeleteEligible = false;
+        this.videoPath = null;
+    }
+
     public void markFailed() {
         this.status = ProjectStatus.FAILED;
     }

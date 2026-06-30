@@ -18,6 +18,12 @@ public class SettingsForm {
     @Size(max = 120)
     private String youtubeDisplayName;
 
+    @Size(max = 512)
+    private String youtubeClientId;
+
+    @Size(max = 512)
+    private String youtubeClientSecret;
+
     private boolean tiktokEnabled;
 
     @Size(max = 120)
@@ -61,6 +67,22 @@ public class SettingsForm {
 
     public void setYoutubeDisplayName(String youtubeDisplayName) {
         this.youtubeDisplayName = youtubeDisplayName;
+    }
+
+    public String getYoutubeClientId() {
+        return youtubeClientId;
+    }
+
+    public void setYoutubeClientId(String youtubeClientId) {
+        this.youtubeClientId = youtubeClientId;
+    }
+
+    public String getYoutubeClientSecret() {
+        return youtubeClientSecret;
+    }
+
+    public void setYoutubeClientSecret(String youtubeClientSecret) {
+        this.youtubeClientSecret = youtubeClientSecret;
     }
 
     public boolean isTiktokEnabled() {

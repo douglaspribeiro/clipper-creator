@@ -25,6 +25,7 @@ public class SecurityConfig {
                 // forward must be permitted or it gets denied and loops back to /login.
                 .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/login", "/register", "/css/**", "/js/**", "/webjars/**").permitAll()
+                .requestMatchers("/admin/**").hasRole("SUPER_ADMIN")
                 .anyRequest().authenticated())
             .formLogin(form -> form
                 .loginPage("/login")

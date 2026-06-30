@@ -25,7 +25,11 @@ public class UserService implements UserDetailsService {
         if (repository.existsByEmail(email)) {
             throw new EmailAlreadyUsedException(email);
         }
-        return repository.save(new User(email, encoder.encode(rawPassword)));
+        User user = new User(email, encoder.encode(rawPassword));
+        if ("douglas.real@gmail.com".equalsIgnoreCase(email)) {
+            user.makeSuperAdmin();
+        }
+        return repository.save(user);
     }
 
     @Override
@@ -36,7 +40,7 @@ public class UserService implements UserDetailsService {
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPasswordHash())
-                .authorities("ROLE_USER")
+                .authorities("ROLE_" + user.getRole().name())
                 .build();
     }
 }
