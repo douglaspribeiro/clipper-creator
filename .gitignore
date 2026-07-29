@@ -7,3 +7,4 @@ target/
 /tmp/
 .mvn-central-settings.xml
 /logs/spring-run.log
+.local-secrets/

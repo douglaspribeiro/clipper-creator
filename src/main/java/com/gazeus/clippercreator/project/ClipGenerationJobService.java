@@ -54,6 +54,11 @@ public class ClipGenerationJobService {
                 "Na fila para regerar vertical do clip " + clipId);
     }
 
+    public GenerationJobSnapshot enqueueClip(Long projectId, Long clipId, String email) {
+        return enqueueJob(projectId, clipId, email, GenerationJobType.SINGLE_CLIP,
+                "Na fila para baixar e gerar o clip " + clipId);
+    }
+
     public GenerationJobSnapshot snapshot(Long projectId) {
         return jobRepository.findFirstByProjectIdAndStatusInOrderByCreatedAtAscIdAsc(projectId, ACTIVE_STATUSES)
                 .or(() -> jobRepository.findFirstByProjectIdOrderByCreatedAtDescIdDesc(projectId))
@@ -100,10 +105,10 @@ public class ClipGenerationJobService {
             if (job == null || job.getStatus() != GenerationJobStatus.QUEUED) {
                 return;
             }
-            if (job.getType() == GenerationJobType.VERTICAL_CLIP) {
-                runVerticalRegeneration(job);
-            } else {
-                runFullProject(job);
+            switch (job.getType()) {
+                case FULL_PROJECT -> runFullProject(job);
+                case SINGLE_CLIP -> runSingleClip(job);
+                case VERTICAL_CLIP -> runVerticalRegeneration(job);
             }
         } finally {
             submittedJobIds.remove(jobId);
@@ -138,6 +143,23 @@ public class ClipGenerationJobService {
         } catch (RuntimeException e) {
             log.error("[generation-job:{}] vertical regeneration failed", job.getId(), e);
             markFailed(job.getId(), "Falha inesperada ao regerar vertical.");
+        }
+    }
+
+    private void runSingleClip(GenerationJob job) {
+        markRunning(job, "Baixando e gerando o clip " + job.getClipId(), job.getClipId());
+        try {
+            projectService.generateClip(job.getProjectId(), job.getClipId(), job.getUserEmail(), (message, clipId) -> {
+                GenerationJob current = jobRepository.findById(job.getId()).orElseThrow();
+                current.markRunning(message, clipId);
+                jobRepository.save(current);
+            });
+            markCompleted(job.getId(), "Clip " + job.getClipId() + " finalizado");
+        } catch (MediaProcessingException e) {
+            markFailed(job.getId(), e.getMessage());
+        } catch (RuntimeException e) {
+            log.error("[generation-job:{}] single clip generation failed", job.getId(), e);
+            markFailed(job.getId(), "Falha inesperada ao gerar o clip.");
         }
     }
 

@@ -2,11 +2,20 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+LOCAL_SECRETS_FILE="${CLIPPER_LOCAL_SECRETS_FILE:-${PROJECT_ROOT}/.local-secrets/mysql.env}"
+
+if [[ -f "$LOCAL_SECRETS_FILE" ]]; then
+  # shellcheck source=/dev/null
+  source "$LOCAL_SECRETS_FILE"
+fi
+
 LOCAL_PORT="3307"
 LOCAL_DB="clipper"
-LOCAL_ROOT_PASS="root"
+LOCAL_ROOT_PASS="${MYSQL_LOCAL_ROOT_PASSWORD:-root}"
 LOCAL_APP_USER="clipper"
-LOCAL_APP_PASS="clipper"
+LOCAL_APP_PASS="${MYSQL_LOCAL_APP_PASSWORD:-clipper}"
 LOCAL_TZ="America/Sao_Paulo"
 SPRING_PROFILE=""
 DOCKER_ONLY="false"
@@ -61,9 +70,6 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 validate_token() {
   local name="$1"

@@ -5,6 +5,8 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Optional;
 
 @Service
 public class StorageService {
@@ -26,6 +28,22 @@ public class StorageService {
     public Path clipSourceFile(Long projectId, Long clipId, int startSeconds, int endSeconds) {
         return projectDir(projectId).resolve("sources")
                 .resolve("clip-" + clipId + "-" + startSeconds + "-" + endSeconds + ".mp4");
+    }
+
+    public Optional<Path> existingClipSourceFile(Long projectId, int startSeconds, int endSeconds) {
+        Path sourcesDirectory = projectDir(projectId).resolve("sources");
+        if (!Files.isDirectory(sourcesDirectory)) {
+            return Optional.empty();
+        }
+        String suffix = "-" + startSeconds + "-" + endSeconds + ".mp4";
+        try (var files = Files.list(sourcesDirectory)) {
+            return files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().startsWith("clip-"))
+                    .filter(path -> path.getFileName().toString().endsWith(suffix))
+                    .findFirst();
+        } catch (IOException e) {
+            throw new StorageException("Could not find reusable source media for project " + projectId, e);
+        }
     }
 
     public Path clipFile(Long projectId, Long clipId) {
@@ -56,6 +74,25 @@ public class StorageService {
             Files.createDirectories(projectDir(projectId).resolve("logs"));
         } catch (IOException e) {
             throw new StorageException("Could not prepare storage for project " + projectId, e);
+        }
+    }
+
+    public void clearProjectMedia(Long projectId) {
+        Path projectDirectory = projectDir(projectId);
+        if (!Files.exists(projectDirectory)) {
+            return;
+        }
+        try (var paths = Files.walk(projectDirectory)) {
+            paths.sorted(Comparator.reverseOrder())
+                    .forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException e) {
+                            throw new StorageException("Could not clear media for project " + projectId, e);
+                        }
+                    });
+        } catch (IOException e) {
+            throw new StorageException("Could not clear media for project " + projectId, e);
         }
     }
 }

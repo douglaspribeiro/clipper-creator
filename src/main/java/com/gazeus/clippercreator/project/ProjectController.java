@@ -11,6 +11,7 @@ import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.beans.PropertyEditorSupport;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -239,6 +241,18 @@ public class ProjectController {
         return "redirect:/projects/" + id;
     }
 
+    @PostMapping("/projects/{projectId}/clips/{clipId}/generate")
+    public String generateClip(@PathVariable Long projectId,
+                               @PathVariable Long clipId,
+                               Authentication authentication,
+                               RedirectAttributes redirectAttributes) {
+        projectService.getClipForUser(projectId, clipId, authentication.getName());
+        GenerationJobSnapshot job = clipGenerationJobService.enqueueClip(projectId, clipId, authentication.getName());
+        redirectAttributes.addFlashAttribute("generationQueued", true);
+        redirectAttributes.addFlashAttribute("generationMessage", job.message());
+        return "redirect:/projects/" + projectId;
+    }
+
     @GetMapping("/projects/{id}/generation-status")
     @ResponseBody
     public GenerationStatusResponse generationStatus(@PathVariable Long id, Authentication authentication) {
@@ -271,9 +285,10 @@ public class ProjectController {
     public ResponseEntity<Resource> downloadClip(@PathVariable Long projectId,
                                                  @PathVariable Long clipId,
                                                  Authentication authentication) {
+        Clip clip = projectService.getClipForUser(projectId, clipId, authentication.getName());
         Resource resource = projectService.clipDownload(projectId, clipId, authentication.getName());
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, downloadDisposition(clip, "horizontal"))
                 .body(resource);
     }
 
@@ -303,10 +318,24 @@ public class ProjectController {
     public ResponseEntity<Resource> downloadVerticalClip(@PathVariable Long projectId,
                                                          @PathVariable Long clipId,
                                                          Authentication authentication) {
+        Clip clip = projectService.getClipForUser(projectId, clipId, authentication.getName());
         Resource resource = projectService.verticalClipStream(projectId, clipId, authentication.getName());
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, downloadDisposition(clip, "vertical"))
                 .body(resource);
+    }
+
+    private String downloadDisposition(Clip clip, String format) {
+        String baseName = clip.getTitle().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ")
+                .trim()
+                .replaceAll("\\s+", " ");
+        if (baseName.isEmpty()) {
+            baseName = "clip-" + clip.getId();
+        }
+        return ContentDisposition.attachment()
+                .filename(baseName + "-" + format + ".mp4", StandardCharsets.UTF_8)
+                .build()
+                .toString();
     }
 
     @GetMapping("/projects/{projectId}/collections/{collectionId}/download")

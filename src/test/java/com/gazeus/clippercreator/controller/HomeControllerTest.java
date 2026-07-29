@@ -436,6 +436,20 @@ class HomeControllerTest {
 
     @Test
     @WithMockUser(username = "creator@example.com")
+    void downloadsClipWithTitleAndFormatInFilename() throws Exception {
+        Project project = projectRepository.findById(createProject()).orElseThrow();
+        Path file = Files.createTempFile("clipper-download-test-", ".mp4");
+        Clip clip = new Clip(project, "Melhor momento", null, null, 10, 20);
+        clip.markReady(file.toString());
+        clip = clipRepository.save(clip);
+
+        mockMvc.perform(get("/projects/{projectId}/clips/{clipId}/download", project.getId(), clip.getId()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("Melhor%20momento-horizontal.mp4")));
+    }
+
+    @Test
+    @WithMockUser(username = "creator@example.com")
     void rejectsCollectionDownloadWhenOutputPathIsDirectory() throws Exception {
         Project project = projectRepository.findById(createProject()).orElseThrow();
         ClipCollection collection = new ClipCollection(project, "Colecao");

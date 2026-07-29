@@ -7,6 +7,7 @@ import com.gazeus.clippercreator.settings.LayerSaveScope;
 import com.gazeus.clippercreator.settings.SettingsService;
 import com.gazeus.clippercreator.settings.UserVideoSettings;
 import com.gazeus.clippercreator.settings.VerticalLayerForm;
+import com.gazeus.clippercreator.storage.StorageService;
 import com.gazeus.clippercreator.youtube.YoutubeUrlParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,6 +34,7 @@ public class ProjectService {
     private final ClipGenerationService clipGenerationService;
     private final SettingsService settingsService;
     private final ObjectMapper objectMapper;
+    private final StorageService storageService;
 
     public ProjectService(ProjectRepository projectRepository,
                           ClipRepository clipRepository,
@@ -40,7 +42,8 @@ public class ProjectService {
                           UserRepository userRepository,
                           ClipGenerationService clipGenerationService,
                           SettingsService settingsService,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          StorageService storageService) {
         this.projectRepository = projectRepository;
         this.clipRepository = clipRepository;
         this.clipCollectionRepository = clipCollectionRepository;
@@ -48,6 +51,7 @@ public class ProjectService {
         this.clipGenerationService = clipGenerationService;
         this.settingsService = settingsService;
         this.objectMapper = objectMapper;
+        this.storageService = storageService;
     }
 
     @Transactional(readOnly = true)
@@ -73,7 +77,14 @@ public class ProjectService {
         String youtubeUrl = form.getYoutubeUrl().trim();
         String videoId = YoutubeUrlParser.extractVideoId(youtubeUrl)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid YouTube URL"));
+        boolean sourceChanged = !videoId.equals(project.getYoutubeVideoId());
         project.updateDetails(form.getTitle().trim(), youtubeUrl, videoId);
+        if (sourceChanged) {
+            storageService.clearProjectMedia(project.getId());
+            clipRepository.findByProjectOrderByCreatedAtAsc(project).forEach(Clip::clearGeneratedFile);
+            clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project).forEach(ClipCollection::clearOutput);
+            project.resetSourceForNewVideo();
+        }
         return project;
     }
 
@@ -254,6 +265,12 @@ public class ProjectService {
         clipGenerationService.generate(project, progressSink);
     }
 
+    @Transactional
+    public void generateClip(Long projectId, Long clipId, String email, GenerationProgressSink progressSink) {
+        Clip clip = getClipForUser(projectId, clipId, email);
+        clipGenerationService.generateSingleClip(clip.getProject(), clip, progressSink);
+    }
+
     @Transactional(readOnly = true)
     public Clip getClipForUser(Long projectId, Long clipId, String email) {
         Project project = getForUser(projectId, email);
@@ -303,7 +320,10 @@ public class ProjectService {
 
     public boolean isSourcePreviewAvailable(Project project) {
         String videoPath = project.getVideoPath();
-        return videoPath != null && Files.isRegularFile(Path.of(videoPath)) && Files.isReadable(Path.of(videoPath));
+        return project.hasSourceForCurrentVideo()
+                && videoPath != null
+                && Files.isRegularFile(Path.of(videoPath))
+                && Files.isReadable(Path.of(videoPath));
     }
 
     @Transactional

@@ -70,6 +70,7 @@ public class ClipGenerationService {
 
         storageService.prepareProjectDirectories(project.getId());
         Path original = storageService.originalVideo(project.getId()).toAbsolutePath();
+        invalidateStaleSource(project);
         progressSink.update("Preparando geracao de " + clips.size() + " clip(s)", null);
         log.info("[project:{}] starting clip generation. clips={} original={}",
                 project.getId(), clips.size(), original);
@@ -129,6 +130,46 @@ public class ClipGenerationService {
             log.error("[project:{}] clip generation failed", project.getId(), e);
             throw e;
         }
+    }
+
+    @Transactional
+    public void generateSingleClip(Project project, Clip clip, GenerationProgressSink progressSink) {
+        storageService.prepareProjectDirectories(project.getId());
+        invalidateStaleSource(project);
+        Path original = storageService.originalVideo(project.getId()).toAbsolutePath();
+
+        progressSink.update("Preparando o clip " + clip.getId(), clip.getId());
+        try {
+            if (Files.exists(original) && project.hasSourceForCurrentVideo()) {
+                progressSink.update("Reutilizando video original ja baixado", clip.getId());
+                exportClip(project, clip, original, clip.getStartSeconds(), clip.getEndSeconds(), progressSink);
+                project.markSourceDownloaded(original.toString());
+            } else {
+                progressSink.update("Baixando somente a fonte do clip " + clip.getId(), clip.getId());
+                SourceSegment sourceSegment = preparePartialSource(project, clip, progressSink);
+                exportClip(project, clip, sourceSegment.path(), sourceSegment.relativeStart(), sourceSegment.relativeEnd(), progressSink);
+                project.markSourceDownloaded(sourceSegment.path().toString());
+            }
+            project.markReadyForCleanup();
+            projectRepository.save(project);
+        } catch (MediaProcessingException e) {
+            project.markFailed();
+            projectRepository.save(project);
+            throw e;
+        }
+    }
+
+    private void invalidateStaleSource(Project project) {
+        if (project.getVideoPath() == null || project.hasSourceForCurrentVideo()) {
+            return;
+        }
+        log.info("[project:{}] discarding media from a different YouTube video", project.getId());
+        storageService.clearProjectMedia(project.getId());
+        clipRepository.findByProjectOrderByCreatedAtAsc(project).forEach(Clip::clearGeneratedFile);
+        clipCollectionRepository.findByProjectOrderByCreatedAtAsc(project).forEach(ClipCollection::clearOutput);
+        project.resetSourceForNewVideo();
+        projectRepository.saveAndFlush(project);
+        storageService.prepareProjectDirectories(project.getId());
     }
 
     private void exportCollections(Project project, GenerationProgressSink progressSink) {
@@ -207,9 +248,19 @@ public class ClipGenerationService {
             progressSink.update("Reutilizando fonte parcial do clip " + clip.getId(), clip.getId());
             log.info("[project:{} clip:{}] partial source already exists. reusing {}", project.getId(), clip.getId(), source);
         } else {
-            progressSink.update("Baixando trecho fonte do clip " + clip.getId()
-                    + " (" + formatTimestamp(sourceStart) + " ate " + formatTimestamp(sourceEnd) + ")", clip.getId());
-            downloadPartialSource(project, clip, source, sourceStart, sourceEnd);
+            Path reusableSource = storageService.existingClipSourceFile(project.getId(), sourceStart, sourceEnd)
+                    .filter(this::fileExistsWithContent)
+                    .orElse(null);
+            if (reusableSource != null) {
+                source = reusableSource;
+                progressSink.update("Reutilizando fonte parcial ja baixada", clip.getId());
+                log.info("[project:{} clip:{}] reusing partial source downloaded for another clip: {}",
+                        project.getId(), clip.getId(), source);
+            } else {
+                progressSink.update("Baixando trecho fonte do clip " + clip.getId()
+                        + " (" + formatTimestamp(sourceStart) + " ate " + formatTimestamp(sourceEnd) + ")", clip.getId());
+                downloadPartialSource(project, clip, source, sourceStart, sourceEnd);
+            }
         }
         return new SourceSegment(
                 source,
@@ -366,13 +417,19 @@ public class ClipGenerationService {
     }
 
     private List<String> horizontalFfmpegCommand(Path input, Path output, int startSeconds, int endSeconds) {
+        int durationSeconds = endSeconds - startSeconds;
         return List.of(
                 mediaToolProperties.getFfmpeg(),
                 "-y",
-                "-ss", String.valueOf(startSeconds),
-                "-to", String.valueOf(endSeconds),
                 "-i", input.toString(),
-                "-c", "copy",
+                "-ss", String.valueOf(startSeconds),
+                "-t", String.valueOf(durationSeconds),
+                "-map", "0:v:0",
+                "-map", "0:a?",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "23",
+                "-c:a", "aac",
                 output.toString()
         );
     }

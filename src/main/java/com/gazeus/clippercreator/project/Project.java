@@ -27,6 +27,9 @@ public class Project {
     @Column(name = "youtube_video_id", length = 32)
     private String youtubeVideoId;
 
+    @Column(name = "source_video_id", length = 32)
+    private String sourceVideoId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private ProjectStatus status;
@@ -137,6 +140,10 @@ public class Project {
         return youtubeVideoId;
     }
 
+    public boolean hasSourceForCurrentVideo() {
+        return youtubeVideoId != null && youtubeVideoId.equals(sourceVideoId);
+    }
+
     public ProjectStatus getStatus() {
         return status;
     }
@@ -232,6 +239,7 @@ public class Project {
         this.sourceFileStatus = SourceFileStatus.DOWNLOADED;
         this.sourceFileDeleteEligible = false;
         this.videoPath = videoPath;
+        this.sourceVideoId = youtubeVideoId;
     }
 
     public void markReadyForCleanup() {
@@ -244,6 +252,7 @@ public class Project {
         this.sourceFileStatus = SourceFileStatus.DELETED;
         this.sourceFileDeleteEligible = false;
         this.videoPath = null;
+        this.sourceVideoId = null;
     }
 
     public void markFailed() {
@@ -254,6 +263,14 @@ public class Project {
         this.title = title;
         this.youtubeUrl = youtubeUrl;
         this.youtubeVideoId = youtubeVideoId;
+    }
+
+    public void resetSourceForNewVideo() {
+        this.status = ProjectStatus.PENDING;
+        this.sourceFileStatus = SourceFileStatus.NOT_DOWNLOADED;
+        this.sourceFileDeleteEligible = false;
+        this.videoPath = null;
+        this.sourceVideoId = null;
     }
 
     public void updateGeminiAnalysis(String videoInfoJson, String rankingJson) {

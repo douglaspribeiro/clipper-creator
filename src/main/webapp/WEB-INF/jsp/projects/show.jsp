@@ -41,6 +41,13 @@
     <c:if test="${sourcePreviewAvailable}">
         <c:set var="sourcePreviewUrl" value="/projects/${project.id}/source/watch"/>
     </c:if>
+    <c:if test="${empty sourcePreviewUrl}">
+        <c:forEach items="${clips}" var="availableClip">
+            <c:if test="${empty sourcePreviewUrl and availableClip.status == 'READY'}">
+                <c:set var="sourcePreviewUrl" value="/projects/${project.id}/clips/${availableClip.id}/watch"/>
+            </c:if>
+        </c:forEach>
+    </c:if>
     <c:if test="${generated}">
         <div class="alert alert-success">Clips gerados. O arquivo original foi marcado como elegivel para limpeza.</div>
     </c:if>
@@ -159,19 +166,30 @@
                     <div class="border rounded p-3 h-100">
                         <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                             <h3 class="h6 mb-0">Captura no horizontal</h3>
-                            <span class="badge text-bg-secondary" id="activeSourceLayerName">Principal</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge text-bg-secondary" id="activeSourceLayerName">Principal</span>
+                                <button class="btn btn-outline-info btn-sm" type="button" id="copyPreviewFrameButton">
+                                    Usar frame atual do vídeo
+                                </button>
+                            </div>
                         </div>
                         <div class="bg-black rounded position-relative overflow-hidden" id="sourceFrame" style="aspect-ratio: 16 / 9;">
-                            <video class="w-100 h-100"
-                                   muted
-                                   playsinline
-                                   preload="metadata"
-                                   <c:if test="${sourcePreviewAvailable}">src="${sourcePreviewUrl}"</c:if>
-                                   style="object-fit: cover;"></video>
+                            <c:if test="${not empty sourcePreviewUrl}">
+                                <video class="w-100 h-100"
+                                       muted
+                                       playsinline
+                                       preload="metadata"
+                                       src="${sourcePreviewUrl}"
+                                       style="object-fit: cover;"></video>
+                            </c:if>
+                            <div class="position-absolute top-0 start-0 w-100 h-100" id="sourceInteractionSurface" style="z-index: 2;"></div>
                             <div class="position-absolute border border-warning bg-warning bg-opacity-25"
-                                 id="sourceSelection"></div>
+                                 id="sourceSelection" style="z-index: 3; pointer-events: none;"></div>
                         </div>
-                        <div class="small text-secondary mt-2">Arraste no frame para definir a area capturada pelo layer selecionado.</div>
+                        <div class="small text-secondary mt-2">
+                            Arraste no frame para definir a area capturada pelo layer selecionado.
+                            <span id="previewFrameStatus"></span>
+                        </div>
                     </div>
                 </div>
                 <div class="col-lg-5">
@@ -590,6 +608,13 @@
                                     </c:choose>
                                 </td>
                                 <td>
+                                    <form action="/projects/${project.id}/clips/${clip.id}/generate"
+                                          method="post"
+                                          class="m-0 mb-2"
+                                          data-ignore-clip-select>
+                                        <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                                        <button class="btn btn-outline-success btn-sm" type="submit">Baixar e gerar</button>
+                                    </form>
                                     <form action="/projects/${project.id}/clips/${clip.id}/delete"
                                           method="post"
                                           class="m-0"
@@ -750,7 +775,10 @@
     const verticalEnabled = document.getElementById('verticalEnabled');
     const layersJson = document.getElementById('layersJson');
     const sourceFrame = document.getElementById('sourceFrame');
+    const sourceInteractionSurface = document.getElementById('sourceInteractionSurface');
     const sourceSelection = document.getElementById('sourceSelection');
+    const copyPreviewFrameButton = document.getElementById('copyPreviewFrameButton');
+    const previewFrameStatus = document.getElementById('previewFrameStatus');
     const targetFrame = document.getElementById('targetFrame');
     const layerList = document.getElementById('layerList');
     const addLayerButton = document.getElementById('addLayerButton');
@@ -790,6 +818,30 @@
     let currentPreviewClipStart = 0;
     let selectedClipReady = false;
 
+    function formatVideoTime(seconds) {
+        const totalSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+        const minutes = Math.floor(totalSeconds / 60);
+        return minutes + ':' + String(totalSeconds % 60).padStart(2, '0');
+    }
+
+    function copyCurrentPreviewFrameToEditor() {
+        if (!player || typeof player.getCurrentTime !== 'function') {
+            return;
+        }
+        const seconds = Number(player.getCurrentTime() || 0);
+        const video = sourcePreviewVideo();
+        if (video) {
+            nudgePreviewFrame(video);
+        }
+        if (previewFrameStatus) {
+            previewFrameStatus.textContent = 'Referência atualizada em ' + formatVideoTime(seconds) + '.';
+        }
+        refreshTargetCanvases();
+    }
+
+    if (copyPreviewFrameButton) {
+        copyPreviewFrameButton.addEventListener('click', copyCurrentPreviewFrameToEditor);
+    }
     function onYouTubeIframeAPIReady() {
         player = new YT.Player('youtube-player');
         startYoutubePreviewSync();
@@ -801,7 +853,8 @@
                 return;
             }
             const field = document.getElementById(button.dataset.fillCurrentTime);
-            field.value = Math.floor(player.getCurrentTime());
+            field.value = Math.floor(player.getCurrentTime() || 0);
+            copyCurrentPreviewFrameToEditor();
         });
     });
 
@@ -994,7 +1047,7 @@
         ['loadedmetadata', 'loadeddata', 'seeked', 'canplay'].forEach((eventName) => {
             video.addEventListener(eventName, refreshTargetCanvases);
         });
-        syncPreviewToYoutubeTime();
+        syncPreviewToPlayerTime();
     }
 
     function refreshTargetCanvases() {
@@ -1046,7 +1099,7 @@
     function nudgePreviewFrame(video) {
         const seek = () => {
             try {
-                const targetTime = previewTimeFromYoutube();
+                const targetTime = previewTimeFromPlayer();
                 video.currentTime = Math.min(targetTime, Math.max(0, video.duration || targetTime));
             } catch (error) {
                 // Some browsers reject seeking before enough data is buffered.
@@ -1059,20 +1112,19 @@
         }
     }
 
-    function previewTimeFromYoutube() {
+    function previewTimeFromPlayer() {
         if (!player || typeof player.getCurrentTime !== 'function') {
             return 0.25;
         }
-        const youtubeTime = Number(player.getCurrentTime() || 0);
-        return Math.max(0, youtubeTime - currentPreviewClipStart);
+        return Math.max(0, Number(player.getCurrentTime() || 0) - currentPreviewClipStart);
     }
 
-    function syncPreviewToYoutubeTime() {
+    function syncPreviewToPlayerTime() {
         const video = sourcePreviewVideo();
         if (!video || !player || typeof player.getCurrentTime !== 'function') {
             return;
         }
-        const targetTime = previewTimeFromYoutube();
+        const targetTime = previewTimeFromPlayer();
         const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : targetTime;
         const clampedTime = Math.min(targetTime, duration);
         if (Math.abs((video.currentTime || 0) - clampedTime) < 0.25) {
@@ -1088,10 +1140,7 @@
 
     function startYoutubePreviewSync() {
         setInterval(() => {
-            if (!player || typeof player.getCurrentTime !== 'function') {
-                return;
-            }
-            syncPreviewToYoutubeTime();
+            syncPreviewToPlayerTime();
         }, 500);
     }
 
@@ -1224,7 +1273,7 @@
         currentPreviewClipStart = Number(clipStart || 0);
         sourceFrame.querySelectorAll('video').forEach((video) => {
             if (video.getAttribute('src') === previewUrl) {
-                syncPreviewToYoutubeTime();
+                syncPreviewToPlayerTime();
                 refreshTargetCanvases();
                 return;
             }
@@ -1245,12 +1294,12 @@
         };
     }
 
-    sourceFrame.addEventListener('pointerdown', (event) => {
+    sourceInteractionSurface.addEventListener('pointerdown', (event) => {
         sourceDragStart = sourcePoint(event);
-        sourceFrame.setPointerCapture(event.pointerId);
+        sourceInteractionSurface.setPointerCapture(event.pointerId);
     });
 
-    sourceFrame.addEventListener('pointermove', (event) => {
+    sourceInteractionSurface.addEventListener('pointermove', (event) => {
         if (!sourceDragStart) {
             return;
         }
@@ -1266,9 +1315,9 @@
         serializeLayers();
     });
 
-    sourceFrame.addEventListener('pointerup', (event) => {
+    sourceInteractionSurface.addEventListener('pointerup', (event) => {
         sourceDragStart = null;
-        sourceFrame.releasePointerCapture(event.pointerId);
+        sourceInteractionSurface.releasePointerCapture(event.pointerId);
     });
 
     addLayerButton.addEventListener('click', () => {
@@ -1392,11 +1441,12 @@
         updateClipVerticalButtons();
     }
 
-    function seekYoutubeTo(seconds) {
+    function seekPlayerTo(seconds) {
         if (!player || typeof player.seekTo !== 'function') {
             return;
         }
-        player.seekTo(seconds, true);
+        player.seekTo(Math.max(0, Number(seconds) || 0), true);
+        copyCurrentPreviewFrameToEditor();
     }
 
     function editClip(row) {
@@ -1436,7 +1486,7 @@
         loadLayersFromJson(row.dataset.verticalLayersJson || projectLayersJson);
         updateClipVerticalButtons();
         setVerticalPreviewVideo(row.dataset.previewUrl, Number(row.dataset.startSeconds || 0));
-        seekYoutubeTo(Number(row.dataset.startSeconds || 0));
+        seekPlayerTo(Number(row.dataset.startSeconds || 0));
         clipTitle.focus();
     }
 

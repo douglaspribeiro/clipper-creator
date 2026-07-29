@@ -64,6 +64,65 @@ class ClipGenerationServiceTest {
     }
 
     @Test
+    void generatesOnlyTheRequestedClipFromAPartialDownload() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        Clip clip = clip(project);
+
+        service(projectRepository, clipRepository, processRunner, false)
+                .generateSingleClip(project, clip, GenerationProgressSink.noop());
+
+        List<List<String>> commands = capturedCommands(processRunner);
+        assertThat(commands).hasSize(2);
+        assertThat(commands.getFirst()).contains("--download-sections", "*00:00:00-00:03:00");
+        assertThat(commands.getFirst()).doesNotContain(storageRoot.resolve("videos/null/original.mp4").toAbsolutePath().toString());
+    }
+
+    @Test
+    void reusesMatchingPartialSourceDownloadedForAnotherClip() throws Exception {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        Clip clip = clip(project);
+        Path reusableSource = storageRoot.resolve("videos/null/sources/clip-previous-0-180.mp4");
+        Files.createDirectories(reusableSource.getParent());
+        Files.writeString(reusableSource, "video");
+
+        service(projectRepository, clipRepository, processRunner, false)
+                .generateSingleClip(project, clip, GenerationProgressSink.noop());
+
+        List<List<String>> commands = capturedCommands(processRunner, 1);
+        assertThat(commands).singleElement().satisfies(command -> {
+            assertThat(command).doesNotContain("--download-sections");
+            assertThat(command).contains(reusableSource.toAbsolutePath().toString());
+        });
+    }
+
+    @Test
+    void exportsClipWithAccurateStartAndDuration() {
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
+        ClipRepository clipRepository = mock(ClipRepository.class);
+        ProcessRunner processRunner = mock(ProcessRunner.class);
+        Project project = project();
+        Clip clip = clip(project);
+        when(clipRepository.findByProjectOrderByCreatedAtAsc(project)).thenReturn(List.of(clip));
+
+        service(projectRepository, clipRepository, processRunner, false).generate(project);
+
+        List<String> command = capturedCommands(processRunner).get(1);
+        assertThat(command).containsSubsequence(
+                "-i", storageRoot.resolve("videos/null/original.mp4").toAbsolutePath().toString(),
+                "-ss", "30",
+                "-t", "90"
+        );
+        assertThat(command).contains("-c:v", "libx264", "-c:a", "aac");
+        assertThat(command).doesNotContain("-to", "copy");
+    }
+
+    @Test
     void usesUserDownloadQualityForYoutubeDownload() {
         ProjectRepository projectRepository = mock(ProjectRepository.class);
         ClipRepository clipRepository = mock(ClipRepository.class);
@@ -91,7 +150,7 @@ class ClipGenerationServiceTest {
         service(projectRepository, clipRepository, processRunner, false).generate(project);
 
         List<List<String>> commands = capturedCommands(processRunner, 3);
-        assertThat(commands.get(1)).contains("-c", "copy");
+        assertThat(commands.get(1)).contains("-c:v", "libx264");
         assertThat(commands.get(1)).doesNotContain("-filter_complex");
         assertThat(commands.get(2)).contains("-filter_complex");
         assertThat(commands.get(2)).contains("libx264");
